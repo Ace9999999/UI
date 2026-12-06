@@ -2,6 +2,7 @@ import {useEffect, useState} from "react";
 import Button from "../../components/button";
 import {Confirmation, CustomerPicker, PageButtons, PAGE_SIZE} from "./product-control-fields";
 import styles from "./operations.module.css";
+import finance from "./account-finance.module.css";
 
 const permissionLabels = {
   funding: "查看资金流水",
@@ -20,6 +21,9 @@ export default function Subaccounts({customers, request, onSessionExpired, initi
   const [permissions, setPermissions] = useState(initiallyCreating ? defaultPermissions : []);
   const [credential, setCredential] = useState(null);
   const [page, setPage] = useState(0);
+  const [filter, setFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [activeId, setActiveId] = useState(null);
 
   useEffect(()=>{
     let active = true;
@@ -57,6 +61,9 @@ export default function Subaccounts({customers, request, onSessionExpired, initi
         code:account.invite_code, totp});
       if (action === "create") {
         setAccounts(items=>[account,...items]);
+        setActiveId(account.id);
+        setSearch("");
+        setFilter("all");
         setPage(0);
       } else if (!["password","totp"].includes(action)) {
         setAccounts(items=>items.map(previous=>previous.id===row.id ? account : previous));
@@ -74,11 +81,22 @@ export default function Subaccounts({customers, request, onSessionExpired, initi
     toggle:editing?.row?.enabled?"停用子账户":"恢复子账户",password:"重设子账户密码",totp:"重设后台 2FA"};
   const toggle = id => setSelected(ids=>ids.includes(id) ? ids.filter(value=>value!==id) : [...ids,id]);
   const togglePermission = key => setPermissions(keys=>keys.includes(key) ? keys.filter(value=>value!==key) : [...keys,key]);
-  const visible = accounts.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE);
-  return <section className={styles.card}>
+  const enabledCount = accounts.filter(row=>row.enabled).length;
+  const matched = accounts.filter(row=>
+    (filter==="all" || row.enabled===(filter==="enabled")) &&
+    row.login.toLowerCase().includes(search.trim().toLowerCase()));
+  const visible = matched.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE);
+  const active = visible.find(row=>row.id===activeId) ?? visible[0];
+  return <section className={finance.screen} aria-label="运营子账户管理">
     <div className={styles.cardHead}><h2>运营子账户</h2>
-      <Button disabled={loading || busy || Boolean(editing)} onClick={()=>edit("create")}>创建运营子账户</Button>
+      <Button variant="primary" disabled={loading || busy || Boolean(editing)} onClick={()=>edit("create")}>创建运营子账户</Button>
     </div>
+    {!loading && !error && <dl className={finance.metrics} aria-label="子账户统计">
+      <div><dt>运营子账户</dt><dd>{accounts.length}</dd></div>
+      <div><dt>可登录</dt><dd>{enabledCount}</dd></div>
+      <div><dt>已停用</dt><dd>{accounts.length-enabledCount}</dd></div>
+      <div><dt>已分配客户</dt><dd>{new Set(accounts.flatMap(row=>row.customer_ids)).size}</dd></div>
+    </dl>}
     {loading && <p role="status">读取中…</p>}
     {error && <p role="alert" className={styles.notice}>{error}</p>}
     {credential && <div className={styles.panel} role="status">
@@ -108,20 +126,41 @@ export default function Subaccounts({customers, request, onSessionExpired, initi
         </div>
       </>}
     </Confirmation>}
-    {!loading && !accounts.length && <p className={styles.empty}>暂无运营子账户。</p>}
-    <ul className={styles.rows}>{visible.map(row=><li key={row.id} className={styles.controlRow}>
-      <strong>{row.login}</strong>
-      <span>{row.enabled ? "可登录" : "已停用"} · {row.customer_ids.length} 位客户</span>
-      {row.invite_code && <span>邀请码 · {row.invite_code}</span>}
-      <span>{row.permissions.length ? row.permissions.map(key=>permissionLabels[key]).join(" · ") : "未授予额外权限"}</span>
-      <div className={styles.actions}>
-        <Button disabled={Boolean(editing)} onClick={()=>edit("assign",row)}>修改客户范围</Button>
-        <Button disabled={Boolean(editing)} onClick={()=>edit("permissions",row)}>修改权限</Button>
-        <Button disabled={Boolean(editing)} onClick={()=>edit("toggle",row)}>{row.enabled ? "停用" : "恢复"}</Button>
-        <Button disabled={Boolean(editing)} onClick={()=>edit("password",row)}>重设密码</Button>
-        <Button disabled={Boolean(editing)} onClick={()=>edit("totp",row)}>重设后台 2FA</Button>
-      </div>
-    </li>)}</ul>
-    <PageButtons page={page} next={(page+1)*PAGE_SIZE<accounts.length} change={setPage} label="子账户分页" disabled={busy}/>
+    {!loading && <div className={finance.split}>
+      <section className={finance.panel} aria-labelledby="subaccount-list">
+        <div className={finance.panelHeading}><h3 id="subaccount-list">子账户列表</h3><span>{matched.length} 个账户</span></div>
+        <div className={finance.filters}>
+          <input type="search" aria-label="搜索子账户" placeholder="邮箱或手机号" value={search}
+            onChange={event=>{setSearch(event.target.value);setPage(0);}}/>
+          <select aria-label="子账户状态" value={filter} onChange={event=>{setFilter(event.target.value);setPage(0);}}>
+            <option value="all">全部状态</option><option value="enabled">可登录</option><option value="disabled">已停用</option>
+          </select>
+        </div>
+        {visible.length ? <ul className={finance.accountList}>
+          {visible.map(row=><li key={row.id}><button type="button" aria-pressed={active?.id===row.id} onClick={()=>setActiveId(row.id)}>
+            <span className={finance.accountName}>{row.login}<small>{row.customer_ids.length} 位客户</small></span>
+            <span className={row.enabled ? finance.positive : finance.muted}>{row.enabled ? "可登录" : "已停用"}</span>
+          </button></li>)}
+        </ul> : !error && <p className={styles.empty}>{accounts.length ? "暂无符合条件的子账户。" : "暂无运营子账户。"}</p>}
+        <PageButtons page={page} next={(page+1)*PAGE_SIZE<matched.length} change={setPage} label="子账户分页" disabled={busy}/>
+      </section>
+      {active && <section className={finance.panel} aria-labelledby="subaccount-detail">
+        <div className={finance.panelHeading}><h3 id="subaccount-detail">账户详情</h3>
+          <span className={active.enabled ? finance.positive : finance.muted}>{active.enabled ? "可登录" : "已停用"}</span></div>
+        <p className={finance.detailName}>{active.login}</p>
+        <dl className={finance.details}>
+          <div><dt>分配客户</dt><dd>{active.customer_ids.length} 位</dd></div>
+          <div><dt>客户注册邀请码</dt><dd>{active.invite_code || "—"}</dd></div>
+          <div><dt>权限</dt><dd>{active.permissions.length ? active.permissions.map(key=>permissionLabels[key]).join(" · ") : "未授予额外权限"}</dd></div>
+        </dl>
+        <div className={styles.actions}>
+          <Button disabled={Boolean(editing)} onClick={()=>edit("assign",active)}>修改客户范围</Button>
+          <Button disabled={Boolean(editing)} onClick={()=>edit("permissions",active)}>修改权限</Button>
+          <Button disabled={Boolean(editing)} onClick={()=>edit("toggle",active)}>{active.enabled ? "停用" : "恢复"}</Button>
+          <Button disabled={Boolean(editing)} onClick={()=>edit("password",active)}>重设密码</Button>
+          <Button disabled={Boolean(editing)} onClick={()=>edit("totp",active)}>重设后台 2FA</Button>
+        </div>
+      </section>}
+    </div>}
   </section>;
 }

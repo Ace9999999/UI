@@ -1,0 +1,184 @@
+.screen {
+  --finance-bg: #111317;
+  --finance-raised: #171a20;
+  --finance-line: #2a2f38;
+  --finance-muted: #aab1be;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  color: #f2f4f7;
+  font-variant-numeric: tabular-nums;
+}
+
+.screen h2, .screen h3, .screen dd {
+  margin: 0;
+  font-weight: 400;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.metrics > div, .panel {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--finance-line);
+  border-radius: 14px;
+  background: var(--finance-bg);
+}
+
+.metrics dt, .details dt, .muted, .panelHeading > span {
+  color: var(--finance-muted);
+  font-size: .85rem;
+}
+
+.metrics dd {
+  margin-top: 10px;
+  font-size: clamp(1.1rem, 2.1vw, 1.8rem);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.panel {
+  display: grid;
+  gap: 14px;
+}
+
+.panelHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.panelHeading h3 { font-size: 1rem; }
+.panelHeading > .positive, .positive { color: #65dbab; }
+.negative { color: #ff8c98; }
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+
+.filters input, .filters select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  color: inherit;
+  background: var(--finance-raised);
+  border: 1px solid var(--finance-line);
+  border-radius: 8px;
+  font: inherit;
+}
+.screen .filters input { flex: 1 1 150px; width: auto; }
+.screen .filters select { width: auto; max-width: min(210px, 100%); }
+
+.accountList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.accountList li + li { border-top: 1px solid var(--finance-line); }
+.accountList button {
+  width: 100%;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  text-align: start;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.accountList button[aria-pressed="true"] {
+  background: #1c222b;
+  border-color: #414a58;
+}
+.accountList button:hover { background: var(--finance-raised); }
+.accountList button > :last-child { flex: none; font-size: .8rem; }
+.accountName, .detailName { overflow-wrap: anywhere; }
+.accountName small, .ledger small {
+  display: block;
+  margin-top: 4px;
+  color: var(--finance-muted);
+}
+.detailName { margin: 0; font-size: 1.1rem; }
+.details { margin: 0; }
+.details > div {
+  display: grid;
+  grid-template-columns: minmax(76px, 1fr) minmax(0, 1.5fr);
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--finance-line);
+}
+.details dd { overflow-wrap: anywhere; }
+
+.ledger {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: start;
+}
+.ledger th, .ledger td {
+  padding: 10px 8px;
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--finance-line);
+}
+.ledger th {
+  background: var(--finance-raised);
+  color: var(--finance-muted);
+  font-weight: 400;
+}
+.ledger td button { max-width: 100%; text-align: start; overflow-wrap: anywhere; }
+.cellLabel { display: none; }
+
+@media (max-width: 860px) {
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .ledger, .ledger tbody { display: block; }
+  .ledger thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .ledger tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--finance-line);
+  }
+  .ledger td { display: block; padding: 0; border: 0; }
+  .ledger td:first-child { grid-column: 1 / -1; }
+  .cellLabel { display: block; color: var(--finance-muted); font-size: .75rem; }
+}
+
+@media (max-width: 500px) {
+  .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .screen .filters input { grid-column: 1 / -1; width: 100%; }
+  .screen .filters select { width: 100%; max-width: 100%; }
+}

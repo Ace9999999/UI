@@ -66,7 +66,7 @@ const sections = [
   ["totp","动态验证码","M6 9V6a6 6 0 0 1 12 0v3M4 9h16v13H4z"],
   ["support","客服工单","M4 5h16v12H9l-5 3V5z"],
   ["requests","业务审核","M6 4h12v16H6zm3 5h6m-6 4h6m-6 4h4"],
-  ["cash","资金","M4 6h16v12H4zm0 4h16m-12 4h4"],
+  ["cash","总账","M4 6h16v12H4zm0 4h16m-12 4h4"],
   ["markets","行情状态","M3 17l5-6 4 3 5-8 4 5"],
   ["audit","操作记录","M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4v5l4 2"],
 ];
@@ -397,7 +397,7 @@ export default function PilotOperations() {
 
   const roleTitle = primary ? "总账户总览" : scoped ? "子账户总览" : current[1];
   const cashOverview = (primary || (scoped && canSeeFunding)) && <CashOverview
-    request={productRequest} primary={primary} openCustomer={openCustomer}/>;
+    request={productRequest} primary={primary} openCustomer={openCustomer} ledger={section==="cash"}/>;
   const RoleHome = primary ? PrimaryHome : DelegateHome;
   return <main className={`${styles.shell} ${styles.app}`} data-ops-role={primary?"primary":scoped?"delegate":"operator"}>
     {mirror && <CustomerMirror key={mirror.id} grant={mirror} close={closeMirror}/>}
@@ -431,7 +431,7 @@ export default function PilotOperations() {
     </header>
     <div className={styles.content}>
       <div className={styles.title}><h1>{section==="home"?roleTitle:current[1]}</h1>
-        {section!=="product-controls" && <div className={styles.actions}>
+        {!["product-controls","subaccounts","cash"].includes(section) && <div className={styles.actions}>
           <input className={styles.search} type="search" aria-label="搜索客户邮箱" placeholder="搜索客户邮箱" value={query}
             onChange={event=>{setQuery(event.target.value);if(section!=="customers") goto("customers");}}/>
           <Button disabled={busy} onClick={()=>run(async()=>{
