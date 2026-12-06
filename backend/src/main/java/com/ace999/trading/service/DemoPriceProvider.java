@@ -1,0 +1,3 @@
+package com.ace999.trading.service;
+import com.ace999.trading.api.BusinessException;import com.ace999.trading.domain.Enums;import org.springframework.stereotype.Component;import java.math.BigDecimal;import java.util.Map;
+@Component public class DemoPriceProvider implements PriceProvider { private static final Map<String,Quote> Q=Map.of("AAPL",new Quote("AAPL","US",Enums.Currency.USD,new BigDecimal("235.20"),true,true),"AMXL.MX",new Quote("AMXL.MX","MX",Enums.Currency.MXN,new BigDecimal("17.52"),true,true)); public Quote quote(String s){Quote q=Q.get(s);if(q==null)throw BusinessException.invalid("未知证券");return q;} }

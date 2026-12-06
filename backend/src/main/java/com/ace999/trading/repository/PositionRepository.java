@@ -1,0 +1,3 @@
+package com.ace999.trading.repository;
+import com.ace999.trading.domain.PositionEntity;import jakarta.persistence.LockModeType;import org.springframework.data.jpa.repository.*;import org.springframework.data.repository.query.Param;import java.util.*;
+public interface PositionRepository extends JpaRepository<PositionEntity,UUID> { @Lock(LockModeType.PESSIMISTIC_WRITE) @Query("select p from PositionEntity p where p.userId=:u and p.symbol=:s") Optional<PositionEntity> lockByUserAndSymbol(@Param("u")UUID userId,@Param("s")String symbol); Optional<PositionEntity> findByUserIdAndSymbol(UUID userId,String symbol); List<PositionEntity> findByUserIdAndQuantityGreaterThan(UUID userId,java.math.BigDecimal zero); }

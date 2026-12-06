@@ -1,0 +1,3 @@
+package com.ace999.trading.api;
+import com.ace999.trading.domain.AccountEntity;import com.ace999.trading.repository.AccountRepository;import org.springframework.web.bind.annotation.*;import java.util.*;
+@RestController @RequestMapping("/api/v1/accounts") public class AccountController {private final AccountRepository repo;public AccountController(AccountRepository repo){this.repo=repo;}@GetMapping("/{id}") public ApiResponse<AccountEntity> get(@PathVariable UUID id){return ApiResponse.success(repo.findById(id).orElseThrow(()->BusinessException.notFound("账户不存在")));}@GetMapping("/by-user/{userId}") public ApiResponse<List<AccountEntity>> list(@PathVariable UUID userId){return ApiResponse.success(repo.findByUserId(userId));}}

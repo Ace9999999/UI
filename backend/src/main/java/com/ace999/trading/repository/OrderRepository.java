@@ -1,0 +1,3 @@
+package com.ace999.trading.repository;
+import com.ace999.trading.domain.TradeOrderEntity;import jakarta.persistence.LockModeType;import org.springframework.data.jpa.repository.*;import org.springframework.data.repository.query.Param;import java.util.*;
+public interface OrderRepository extends JpaRepository<TradeOrderEntity,UUID> { Optional<TradeOrderEntity> findByUserIdAndIdempotencyKey(UUID userId,String key); @Lock(LockModeType.PESSIMISTIC_WRITE) @Query("select o from TradeOrderEntity o where o.id=:id") Optional<TradeOrderEntity> lockById(@Param("id")UUID id); List<TradeOrderEntity> findByUserIdOrderByCreatedAtDesc(UUID userId); }

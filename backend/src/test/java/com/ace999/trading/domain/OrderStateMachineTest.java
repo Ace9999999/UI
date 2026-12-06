@@ -1,0 +1,3 @@
+package com.ace999.trading.domain;
+import org.junit.jupiter.api.Test;import static org.junit.jupiter.api.Assertions.*;
+class OrderStateMachineTest { @Test void allowsPartialFillThenFill(){assertDoesNotThrow(()->OrderStateMachine.require(Enums.OrderStatus.PARTIAL_FILLED,Enums.OrderStatus.FILLED));} @Test void rejectsCancelledToFilled(){assertThrows(RuntimeException.class,()->OrderStateMachine.require(Enums.OrderStatus.CANCELLED,Enums.OrderStatus.FILLED));} @Test void rejectsCreatedToSettled(){assertThrows(RuntimeException.class,()->OrderStateMachine.require(Enums.OrderStatus.CREATED,Enums.OrderStatus.SETTLED));} }
