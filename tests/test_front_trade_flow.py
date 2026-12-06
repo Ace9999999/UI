@@ -1,6 +1,6 @@
 """前台交易页买入/卖出回归测试。
 
-适配对象：/home/ubuntu/UI/客户端_前台_可点击_精修v2.html
+适配对象：/home/ubuntu/UI/client/index.html
 当前页面是外层 HTML + 同源 iframe.srcdoc，不使用 React/Vue 路由。
 
 运行：
@@ -16,7 +16,6 @@
 
 import os
 import re
-from pathlib import Path
 from urllib.parse import quote
 
 import pytest
@@ -24,18 +23,14 @@ from playwright.sync_api import Page, FrameLocator, expect
 
 
 BASE_URL = os.getenv("FRONT_BASE_URL", "http://127.0.0.1:8000")
-FILE_NAME = "客户端_前台_可点击_精修v2.html"
-LOCAL_FILE = Path("/home/ubuntu/UI") / FILE_NAME
+# 远程最新仓库已将前台入口整理到 client/index.html；可用 FRONT_FILE 覆盖。
+FILE_NAME = os.getenv("FRONT_FILE", "client/index.html")
 
 
 @pytest.fixture
 def trade_frame(page: Page) -> FrameLocator:
     """打开入口页，并通过当前外层导航进入交易 iframe。"""
-    if os.getenv("FRONT_BASE_URL"):
-        url = f"{BASE_URL.rstrip('/')}/{quote(FILE_NAME)}"
-    else:
-        # 默认仍通过 HTTP 访问；若没有启动服务，给出明确提示而不是误报选择器错误。
-        url = f"{BASE_URL.rstrip('/')}/{quote(FILE_NAME)}"
+    url = f"{BASE_URL.rstrip('/')}/{quote(FILE_NAME, safe='/')}"
 
     page.add_init_script("localStorage.clear(); sessionStorage.clear();")
     page.goto(url, wait_until="networkidle")
