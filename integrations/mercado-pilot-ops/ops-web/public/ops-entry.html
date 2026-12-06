@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-type="software">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <title>Maacro Pierce 运营后台</title>
+  <style>
+    :root { color-scheme: light; scrollbar-width: none; }
+    ::-webkit-scrollbar { display: none; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100dvh; color: #10192c; background: #ebedf0;
+      font: 400 15px/1.5 Manrope, "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif; }
+    .brand { min-height: 72px; display: flex; align-items: center; padding: 0 clamp(18px, 2.2vw, 34px);
+      background: #fff; border-bottom: 1px solid #dce2eb; }
+    .brand img { display: block; width: 182px; height: 46px; object-fit: contain; object-position: left center; }
+    main { width: min(1540px, 100%); margin: 0 auto; padding: 20px clamp(18px, 2.2vw, 34px) 28px;
+      display: grid; grid-template-columns: minmax(0, 2fr) minmax(325px, 1fr); gap: 20px;
+      min-height: calc(100dvh - 72px); }
+    [data-enter] { animation: enter 360ms ease-out both; }
+    .overview, .access { border-radius: 22px; overflow: hidden; }
+    .overview { display: flex; flex-direction: column; justify-content: space-between; gap: 40px;
+      position: relative; color: #f5f7fc; padding: clamp(28px, 4.5vw, 64px); background:
+        repeating-radial-gradient(ellipse 82% 110% at 113% -7%, transparent 0 12px, #9faed018 13px 13.5px),
+        radial-gradient(ellipse at 0 0, #1b2c50, #0c162b 75%); box-shadow: 0 11px 23px #18233228; }
+    .label { margin: 0; color: #e2bf67; font-size: 13px; letter-spacing: .12em; }
+    h1, h2 { font-family: Newsreader, Georgia, "Songti SC", SimSun, serif; font-weight: 400; }
+    h1 { margin: 6px 0 0; font-size: clamp(30px, 3.4vw, 48px); line-height: 1.18; }
+    .topics { margin: 0; padding: 0; list-style: none; max-width: 550px; color: #e4e9f1; }
+    .topics li { padding: 13px 0; border-top: 1px solid #c9d4e233; }
+    .access { background: #fff; display: flex; flex-direction: column; justify-content: center;
+      padding: clamp(22px, 3vw, 44px); box-shadow: 0 9px 24px #2530470d; }
+    h2 { margin: 0 0 14px; font-size: clamp(26px, 2.5vw, 37px); line-height: 1.23; }
+    .access p { margin: 0; color: #525d70; }
+    .continue { display: flex; align-items: center; justify-content: center; min-height: 48px;
+      margin-top: 24px; padding: 8px 16px; border-radius: 11px; background: #dfc584; color: #1b2331;
+      text-decoration: none; transition: background-color 160ms, transform 160ms; }
+    .continue:hover { background: #e9d39c; transform: translateY(-1px); }
+    .continue:active { transform: translateY(1px); }
+    .continue:focus-visible { outline: 2px solid #785716; outline-offset: 4px; }
+    @keyframes enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    @media (max-width: 760px) {
+      .brand { min-height: 60px; }
+      .brand img { width: 155px; height: 40px; }
+      main { min-height: auto; max-width: 510px; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 16px; }
+      .overview, .access { border-radius: 16px; }
+      .overview { gap: 24px; }
+      .topics li { padding-block: 9px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      [data-enter] { animation: none; }
+      .continue { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="brand">
+    <img src="/brand/logo.png" alt="Maacro Pierce Private Capital">
+  </header>
+  <main data-enter>
+    <section class="overview" aria-labelledby="ops-title">
+      <div>
+        <p class="label">Maacro Pierce</p>
+        <h1 id="ops-title">运营后台</h1>
+      </div>
+      <ul class="topics">
+        <li>客户与账户</li>
+        <li>产品与订单</li>
+        <li>业务审核与操作记录</li>
+      </ul>
+    </section>
+    <section class="access" aria-labelledby="ops-login-title">
+      <h2 id="ops-login-title">管理员登录</h2>
+      <p>请使用获授权的运营账号。</p>
+      <a class="continue" href="/pilot-ops">继续登录</a>
+    </section>
+  </main>
+</body>
+</html>
+

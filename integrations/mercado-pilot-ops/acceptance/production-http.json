@@ -1,0 +1,78 @@
+{
+  "deployment": "dpl_34Nj6fVVT56YDuR7hkhG7FassTgA",
+  "exitCode": 0,
+  "checks": [
+    {
+      "url": "https://pilot-ops.sasakic.cc/",
+      "status": 200,
+      "expected": 200,
+      "bodyMatches": true,
+      "sameOriginFrame": null,
+      "matchesStagedHash": null,
+      "pass": true
+    },
+    {
+      "url": "https://pilot-ops.sasakic.cc/pilot-ops",
+      "status": 200,
+      "expected": 200,
+      "bodyMatches": true,
+      "sameOriginFrame": null,
+      "matchesStagedHash": null,
+      "pass": true
+    },
+    {
+      "url": "https://pilot-ops.sasakic.cc/pilot-ops/mirror/index.html",
+      "status": 200,
+      "expected": 200,
+      "bodyMatches": true,
+      "sameOriginFrame": true,
+      "matchesStagedHash": true,
+      "pass": true
+    },
+    {
+      "url": "https://pilot-ops.sasakic.cc/pilot-ops/mirror/_expo/static/js/web/index-d7cd905f485020efd4dd172acd99a13c.js",
+      "status": 200,
+      "expected": 200,
+      "bodyMatches": true,
+      "sameOriginFrame": true,
+      "matchesStagedHash": true,
+      "pass": true
+    },
+    {
+      "url": "https://pilot-ops.sasakic.cc/api/ops/subaccounts",
+      "status": 401,
+      "expected": 401,
+      "bodyMatches": true,
+      "sameOriginFrame": null,
+      "matchesStagedHash": null,
+      "pass": true
+    },
+    {
+      "url": "https://pilot-ops.sasakic.cc/api/ops/mirror/api/pilot/me",
+      "status": 401,
+      "expected": 401,
+      "bodyMatches": true,
+      "sameOriginFrame": null,
+      "matchesStagedHash": null,
+      "pass": true
+    },
+    {
+      "url": "https://trade.sasakic.cc/api/pilot/me",
+      "status": 401,
+      "expected": 401,
+      "bodyMatches": true,
+      "sameOriginFrame": null,
+      "matchesStagedHash": null,
+      "pass": true
+    },
+    {
+      "url": "https://trade.sasakic.cc/api/ops/subaccounts",
+      "status": 404,
+      "expected": 404,
+      "bodyMatches": true,
+      "sameOriginFrame": null,
+      "matchesStagedHash": null,
+      "pass": true
+    }
+  ]
+}

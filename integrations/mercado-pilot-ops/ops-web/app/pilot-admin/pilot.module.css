@@ -1,0 +1,21 @@
+.main { width: min(820px, 100%); padding: 22px 16px 40px; margin: auto; display: grid; gap: 13px; }
+.header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.header h1 { font-size: 24px; }
+.card, .status { display: grid; gap: 10px; border: 1px solid var(--edge); border-radius: 12px; padding: 14px; background: var(--panel); }
+.card h2 { font-size: 15px; overflow-wrap: anywhere; }
+.card label { display: grid; gap: 5px; color: var(--subtle); font-size: 12px; }
+.card input, .card select { width: 100%; min-height: 42px; padding: 6px 9px; font: inherit; color: var(--text);
+  background: var(--ground); border: 1px solid var(--edge-on); border-radius: 7px; }
+.routes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.routes div { min-width: 0; padding: 7px; border: 1px solid var(--edge); border-radius: 7px; }
+.routes dt { color: var(--subtle); font-size: 11px; }
+.routes dd { font-size: 13px; overflow-wrap: anywhere; }
+.users { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.users li { min-width: 0; max-width: 100%; }
+.users button { overflow-wrap: anywhere; }
+.users button[aria-pressed="true"] { color: var(--primary); border-color: var(--primary); }
+.funding { display: grid; grid-template-columns: 1fr 1.4fr auto; align-items: end; gap: 7px; }
+.confirm { display: flex; flex-wrap: wrap; gap: 8px; }
+.confirm p { flex: 1 0 100%; }
+.audit { padding-left: 18px; color: var(--subtle); font-size: 12px; }
+@media (max-width: 420px) { .funding { grid-template-columns: 1fr 1fr; } .funding button { grid-column: 1 / -1; } }

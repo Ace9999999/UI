@@ -1,0 +1,25 @@
+{
+  "exit": 0,
+  "production": false,
+  "captured_at": "2026-12-06T22:16:38.119Z",
+  "checks": [
+    "six-digit invitation enforced by mobile browser, registered user appears under its operator",
+    "delegate signs in with TOTP",
+    "same mobile frontend opens under primary and assigned staff",
+    "VIP updated and visible in the mirror",
+    "delegate submits loan in mirror, primary approves, customer repays and the ledger shows both movements",
+    "main opens a customer account, restricts and restores login, restricts withdrawals and transfers ownership",
+    "customer mobile submitted name and funds PIN pending; main approved PIN",
+    "delegate approved assigned name",
+    "customer submitted deposit, primary approved and cash trend updated",
+    "mobile customer and operations exchanged support replies within 3.5 seconds",
+    "fund subscription and redemption",
+    "block purchase and sell",
+    "IPO subscription, partial stock allocation and sell",
+    "desktop sidebar and phone bottom navigation, direct trade/orders/holdings",
+    "technical indicators and weekly strategy backtest on mobile",
+    "price alert created on mobile and deleted by assigned operator in the shared mirror",
+    "black login theme, globe asset, password visibility, focus styles and 320px width",
+    "authenticated ACTINVER logo in desktop and mobile frontend, both operations roles and both App mirrors"
+  ]
+}
