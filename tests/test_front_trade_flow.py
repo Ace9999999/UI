@@ -32,7 +32,7 @@ def trade_frame(page: Page) -> FrameLocator:
     """打开入口页，并通过当前外层导航进入交易 iframe。"""
     url = f"{BASE_URL.rstrip('/')}/{quote(FILE_NAME, safe='/')}"
 
-    page.add_init_script("localStorage.clear(); sessionStorage.clear();")
+    page.add_init_script("if (!localStorage.getItem('__front_test_initialized')) { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('__front_test_initialized', '1'); }")
     page.goto(url, wait_until="networkidle")
 
     iframe = page.locator("iframe")
@@ -237,3 +237,101 @@ def test_trade_flow_has_no_runtime_errors_or_order_api_request(page: Page, trade
 
     assert page_errors == [], "交易流程出现 JavaScript 错误：\n" + "\n".join(page_errors)
     assert order_requests == [], "静态演示页不应向真实订单 API 发起请求"
+
+
+def go_to_tab(frame: FrameLocator, name: str):
+    """通过 iframe 内的共享导航切换到委托、持仓或资金页。"""
+    frame.get_by_text(name, exact=True).first.click()
+    expect(frame.locator("body")).to_contain_text(name)
+
+
+def demo_state(page: Page):
+    return page.evaluate("() => JSON.parse(localStorage.getItem('ui.trade.demo.v2'))")
+
+
+def test_order_persists_across_tab_switch_and_reload(page: Page, trade_frame: FrameLocator):
+    """新订单离开交易页、刷新入口后仍应存在于本地演示委托。"""
+    qty, price = trade_inputs(trade_frame)
+    qty.fill("10")
+    price.fill("$131.85")
+    button(trade_frame, "确认买入").click()
+    page.wait_for_timeout(150)
+
+    go_to_tab(trade_frame, "委托")
+    expect(trade_frame.locator("#demo-ledger-panel")).to_contain_text("OD-DEMO-0001")
+    expect(trade_frame.locator("#demo-ledger-panel")).to_contain_text("待处理")
+
+    page.reload(wait_until="networkidle")
+    refreshed = page.locator("iframe").content_frame
+    go_to_tab(refreshed, "委托")
+    expect(refreshed.locator("#demo-ledger-panel")).to_contain_text("OD-DEMO-0001")
+    expect(refreshed.locator("#demo-ledger-panel")).to_contain_text("买入")
+
+
+def test_cancel_releases_frozen_cash_and_updates_order_status(
+    page: Page, trade_frame: FrameLocator
+):
+    """撤单必须转为已撤单，并释放买入订单冻结的模拟资金。"""
+    qty, price = trade_inputs(trade_frame)
+    qty.fill("10")
+    price.fill("$131.85")
+    button(trade_frame, "确认买入").click()
+    page.wait_for_timeout(150)
+
+    state = demo_state(page)
+    assert state["cash"]["frozen"] > 0
+    go_to_tab(trade_frame, "委托")
+    trade_frame.locator('[data-demo-action="cancel"]').click()
+    expect(trade_frame.locator("#demo-ledger-panel")).to_contain_text("已撤单")
+
+    go_to_tab(trade_frame, "资金")
+    expect(trade_frame.locator("#demo-ledger-panel")).to_contain_text("冻结余额：0.00 USD")
+    expect(trade_frame.locator("#demo-ledger-panel")).to_contain_text("可用余额：100000.00 USD")
+
+
+def test_sell_without_available_position_is_rejected(page: Page, trade_frame: FrameLocator):
+    """卖出数量超过可用持仓时不得创建订单。"""
+    button(trade_frame, "卖出").click()
+    qty, price = trade_inputs(trade_frame)
+    qty.fill("101")
+    price.fill("$131.85")
+    button(trade_frame, "确认卖出").click()
+
+    expect(feedback_locator(trade_frame)).to_contain_text("可卖持仓不足")
+    assert demo_state(page)["orders"] == []
+
+
+def test_lifecycle_fill_updates_position_and_order_status(
+    page: Page, trade_frame: FrameLocator
+):
+    """本地演示生命周期支持部分成交/完全成交，并同步持仓。"""
+    qty, price = trade_inputs(trade_frame)
+    qty.fill("10")
+    price.fill("$131.85")
+    button(trade_frame, "确认买入").click()
+    page.wait_for_timeout(150)
+    order_id = demo_state(page)["orders"][0]["id"]
+
+    assert page.evaluate("([id, status]) => window.__demoTransitionOrder(id, status)", [order_id, "partially_filled"])
+    state = demo_state(page)
+    assert state["orders"][0]["status"] == "partially_filled"
+    assert state["positions"]["NVDA"]["quantity"] == 105
+
+    assert page.evaluate("([id, status]) => window.__demoTransitionOrder(id, status)", [order_id, "filled"])
+    state = demo_state(page)
+    assert state["orders"][0]["status"] == "filled"
+    assert state["positions"]["NVDA"]["quantity"] == 110
+    assert state["cash"]["frozen"] == 0
+
+
+def test_buying_power_validation_blocks_overlarge_order(
+    page: Page, trade_frame: FrameLocator
+):
+    """超过演示账户购买力的买入应被客户端校验拦截。"""
+    qty, price = trade_inputs(trade_frame)
+    qty.fill("10000")
+    price.fill("$131.85")
+    button(trade_frame, "确认买入").click()
+
+    expect(feedback_locator(trade_frame)).to_contain_text("购买力不足")
+    assert demo_state(page)["orders"] == []
