@@ -182,65 +182,53 @@ window.addEventListener('message',function(e){if(e.data&&e.data.type==='ud-ready
 document.querySelectorAll('#ud button').forEach(function(b){b.addEventListener('click',function(){try{localStorage.setItem(KEY,b.dataset.ud)}catch(e){}ui();send()})});
 document.querySelectorAll('.langbar button').forEach(function(b){b.addEventListener('click',function(){setTimeout(function(){ui();send()},30)})});
 document.addEventListener('DOMContentLoaded',ui);setTimeout(ui,50);
-})();</script><script id="trade-demo-interactions-v1">/* Local-only interaction glue for the legacy Trade iframe. Never calls an API. */
+})();</script><script id="trade-demo-interactions-v2">
+/* Local-only trading demo ledger. It never calls a real trading API. */
 (()=>{
   const frame=document.querySelector('iframe');
   if(!frame||frame.dataset.tradeDemoOuterWatcher)return;
   frame.dataset.tradeDemoOuterWatcher='1';
-  const bind=()=>{
-    let d;
-    try{d=frame.contentDocument}catch(_){return}
-    if(!d||d.title!=='Trade 交易页'||!d.body||d.documentElement.dataset.tradeDemoOuterBound)return;
-    const buy=d.querySelector('button.buy');
-    const sell=d.querySelector('button.sell');
-    const submit=d.querySelector('button.cta-buy');
-    if(!buy||!sell||!submit)return;
-    d.documentElement.dataset.tradeDemoOuterBound='1';
-    const child=frame.contentWindow;
-    let side='BUY';
-    const select=(items,active)=>items.forEach(button=>{
-      const on=button===active;
-      button.classList.toggle('on',on);
-      button.setAttribute('aria-pressed',String(on));
-    });
-    const setSide=value=>{
-      side=value;
-      select([buy,sell],value==='BUY'?buy:sell);
-      submit.textContent=value==='BUY'?'确认买入':'确认卖出';
-      submit.setAttribute('aria-label',submit.textContent);
-    };
-    setSide('BUY');
-    buy.addEventListener('click',()=>setSide('BUY'));
-    sell.addEventListener('click',()=>setSide('SELL'));
-    const orderTypes=[...d.querySelectorAll('button.pill')].filter(button=>['市价','限价','止损'].includes(button.textContent.trim()));
-    orderTypes.forEach(button=>button.addEventListener('click',()=>select(orderTypes,button)));
-    let feedback=d.getElementById('order-feedback');
-    if(!feedback){
-      feedback=d.createElement('div');
-      feedback.id='order-feedback';
-      feedback.setAttribute('role','status');
-      feedback.setAttribute('aria-live','polite');
-      feedback.style.cssText='display:none;margin-top:9px;padding:9px 11px;border:1px solid rgba(255,255,255,.14);border-radius:9px;color:#dbe4ef;font-size:12px';
-      submit.parentElement.insertBefore(feedback,submit);
+  const KEY='ui.trade.demo.v2';
+  const money=n=>Math.round(Number(n)*100)/100;
+  const fee=n=>Math.max(1,money(n*0.0015));
+  const read=()=>{try{return JSON.parse(localStorage.getItem(KEY))||null}catch(_){return null}};
+  const initial=()=>({version:2,cash:{available:100000,frozen:0},positions:{NVDA:{quantity:100,available:100,frozen:0,averagePrice:120,currentPrice:131.5}},orders:[]});
+  let state=read()||initial();
+  const save=()=>{localStorage.setItem(KEY,JSON.stringify(state));};
+  const sync=()=>{try{frame.contentWindow.__demoOrders=state.orders.map(o=>({...o}));frame.contentWindow.__demoState=JSON.parse(JSON.stringify(state));}catch(_){};save();};
+  const apiConfig=()=>({baseUrl:(localStorage.getItem('ui.trade.apiBase')||'').replace(/\/$/,''),token:localStorage.getItem('ui.trade.accessToken')||'',accountId:localStorage.getItem('ui.trade.accountId')||'',userId:localStorage.getItem('ui.trade.userId')||''});
+  window.__tradeApi={enabled:()=>Boolean(apiConfig().baseUrl&&apiConfig().token&&apiConfig().accountId),config:apiConfig,request:async(path,options={})=>{const c=apiConfig();if(!c.baseUrl||!c.token)throw new Error('未配置后端交易地址或 access token');const headers={'Content-Type':'application/json',Authorization:`Bearer ${c.token}`,...(options.headers||{})};const response=await fetch(`${c.baseUrl}${path}`,{...options,headers});const body=await response.json().catch(()=>({}));if(!response.ok||body.code&&body.code!==0)throw new Error(body.message||`后端请求失败（${response.status}）`);return body.data;},createOrder:payload=>{const c=apiConfig();return window.__tradeApi.request('/api/v1/orders',{method:'POST',headers:{'Idempotency-Key':payload.idempotencyKey||`front-${Date.now()}-${Math.random().toString(16).slice(2)}`},body:JSON.stringify({...payload,accountId:payload.accountId||c.accountId,userId:payload.userId||c.userId})});},cancelOrder:id=>window.__tradeApi.request(`/api/v1/orders/${encodeURIComponent(id)}/cancel`,{method:'POST'})};
+  const statusText={pending:'待处理',partially_filled:'部分成交',filled:'已成交',cancelled:'已撤单',rejected:'已拒绝',failed:'失败'};
+  const typeText={MARKET:'市价',LIMIT:'限价',STOP:'止损'};
+  const sideText={buy:'买入',sell:'卖出'};
+  const escapeText=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const tell=(d,msg,kind='status')=>{let n=d.querySelector('#order-feedback');if(!n){n=d.createElement('div');n.id='order-feedback';n.setAttribute('role',kind);n.setAttribute('aria-live','polite');n.style.cssText='display:block;margin-top:9px;padding:9px 11px;border:1px solid rgba(255,255,255,.14);border-radius:9px;color:#dbe4ef;font-size:12px';d.querySelector('.cta-buy')?.parentElement?.insertBefore(n,d.querySelector('.cta-buy'));}n.textContent=msg;n.style.display='block';};
+  const select=(items,active)=>items.forEach(b=>{const on=b===active;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));});
+  const renderLedger=(d)=>{
+    const title=d.title||'';
+    const kind=title.includes('Orders')||title.includes('订单')||title.includes('委托')?'orders':title.includes('Positions')||title.includes('持仓')?'position':title.includes('Funds')||title.includes('资金')||title.includes('资产')?'cash':null;
+    if(!kind)return;
+    if(!d.documentElement.dataset.demoLedgerBound){d.documentElement.dataset.demoLedgerBound='1';d.addEventListener('click',event=>{const b=event.target.closest?.('[data-demo-action=\"cancel\"]');if(b&&transition(b.dataset.demoId,'cancelled')){sync();renderLedger(d);}});}
+    let panel=d.querySelector('#demo-ledger-panel'); if(!panel){panel=d.createElement('section');panel.id='demo-ledger-panel';panel.style.cssText='margin:16px auto;padding:16px;max-width:1080px;border:1px solid rgba(255,255,255,.14);border-radius:12px;background:rgba(14,19,29,.92);color:#dbe4ef;font:14px system-ui;position:relative;z-index:20';(d.querySelector('main')||d.body).appendChild(panel);}
+    if(kind==='orders'){
+      panel.innerHTML='<h2 style="margin:0 0 12px">演示委托（本地持久化）</h2>'+(state.orders.length?state.orders.map(o=>`<article data-demo-order="${o.id}" style="padding:10px 0;border-top:1px solid rgba(255,255,255,.1)"><b>${escapeText(o.id)}</b> · ${escapeText(o.symbol)} · ${sideText[o.side]||o.side} · ${typeText[o.type]||o.type}<br>数量 ${o.qty} · 价格 ${o.price} · <span>${statusText[o.status]||o.status}</span> ${['pending','partially_filled'].includes(o.status)?`<button data-demo-action="cancel" data-demo-id="${o.id}">撤单</button>`:''}</article>`).join(''):'<p>暂无演示订单。</p>');
+    } else if(kind==='cash'){
+      panel.innerHTML=`<h2 style="margin:0 0 12px">演示资金</h2><p data-demo-cash>可用余额：${money(state.cash.available).toFixed(2)} USD</p><p>冻结余额：${money(state.cash.frozen).toFixed(2)} USD</p><p>订单创建、撤单和成交会同步更新此账本。</p>`;
+    } else {
+      const rows=Object.entries(state.positions).filter(([,p])=>p.quantity>0).map(([s,p])=>`<tr><td>${s}</td><td>${p.quantity}</td><td>${p.available}</td><td>${money(p.averagePrice).toFixed(2)}</td><td>${p.frozen}</td></tr>`).join('');
+      panel.innerHTML=`<h2 style="margin:0 0 12px">演示持仓</h2><table style="width:100%;text-align:left"><thead><tr><th>证券</th><th>数量</th><th>可用</th><th>成本</th><th>冻结</th></tr></thead><tbody>${rows||'<tr><td colspan="5">暂无持仓</td></tr>'}</tbody></table>`;
     }
-    const tell=message=>{const line=d.createElement('span');line.textContent=message;feedback.replaceChildren(line);feedback.style.display='block'};
-    const hasNativeOrderFlow=Array.isArray(child.__demoOrders)||Boolean(d.querySelector('#order-submit'));
-    if(!hasNativeOrderFlow)child.__demoOrders=[];
-    if(!hasNativeOrderFlow)submit.addEventListener('click',event=>{
-      event.preventDefault();
-      const inputs=d.querySelectorAll('input');
-      const quantity=Number(String(inputs[1]?.value||'').replace(/,/g,''));
-      const price=Number(String(inputs[2]?.value||'').replace(/[^0-9.]/g,''));
-      if(!Number.isInteger(quantity)||quantity<=0){tell('数量必须为正整数');return}
-      if(!Number.isFinite(price)||price<=0){tell('价格必须大于零');return}
-      const symbolNode=[...d.querySelectorAll('[data-symbol],h1,h2,h3')].find(node=>/^[A-Z][A-Z0-9.]{0,11}$/.test(node.textContent.trim()));
-      const symbol=symbolNode?.textContent.trim()||'NVDA';
-      child.__demoOrders.push({side:side.toLowerCase(),symbol,qty:quantity,status:'pending',price});
-      tell(`${side==='BUY'?'买入':'卖出'}演示订单已创建（${symbol}）`);
-    });
   };
-  frame.addEventListener('load',()=>setTimeout(bind,0));
-  new MutationObserver(()=>setTimeout(bind,0)).observe(frame,{attributes:true,attributeFilter:['srcdoc']});
-  setTimeout(bind,0);
+  const release=(o)=>{const gross=money(o.qty*o.price);if(o.side==='buy'){const reserved=o.reserved||0;state.cash.frozen=Math.max(0,money(state.cash.frozen-reserved));state.cash.available=money(state.cash.available+reserved);o.reserved=0;}else{const p=state.positions[o.symbol];if(p){p.frozen=Math.max(0,p.frozen-(o.qty-(o.filled||0)));p.available=money(p.available+(o.qty-(o.filled||0)));}}};
+  const transition=(id,next)=>{const o=state.orders.find(x=>x.id===id);if(!o)return false;if(next==='cancelled'&&!['pending','partially_filled'].includes(o.status))return false;if(next==='rejected'){release(o);o.status=next;return true;}if(next==='cancelled'){release(o);o.status=next;return true;}if(next==='partially_filled'||next==='filled'){const fill=next==='filled'?o.qty:Math.max(1,Math.floor(o.qty/2));const delta=fill-(o.filled||0);if(delta>0){const gross=money(delta*o.price);if(o.side==='buy'){const p=state.positions[o.symbol]||(state.positions[o.symbol]={quantity:0,available:0,frozen:0,averagePrice:o.price,currentPrice:o.price});p.quantity+=delta;p.available+=delta;p.averagePrice=money(((p.quantity-delta)*p.averagePrice+gross+fee(gross))/p.quantity);const cost=money(gross+fee(gross));state.cash.frozen=money(state.cash.frozen-cost);o.reserved=Math.max(0,money((o.reserved||0)-cost));}else{const p=state.positions[o.symbol];if(p){p.quantity=money(p.quantity-delta);p.frozen=money(p.frozen-delta);}}o.filled=fill;}o.status=next;if(next==='filled')release(o);return true;}return false;};
+  const createOrder=(d,side,type,qty,price)=>{const symbol='NVDA',gross=money(qty*price),reserve=money(gross+fee(gross));const p=state.positions[symbol]||(state.positions[symbol]={quantity:0,available:0,frozen:0,averagePrice:price,currentPrice:price});if(side==='BUY'&&state.cash.available<reserve)return '购买力不足，无法创建订单';if(side==='SELL'&&p.available<qty)return '可卖持仓不足，无法创建订单';const id='OD-DEMO-'+String(state.orders.length+1).padStart(4,'0');const o={id,symbol,side:side.toLowerCase(),type,qty,filled:0,price,status:'pending',createdAt:new Date().toISOString(),reserved:side==='BUY'?reserve:0};state.orders.unshift(o);if(side==='BUY'){state.cash.available=money(state.cash.available-reserve);state.cash.frozen=money(state.cash.frozen+reserve);}else{p.available=money(p.available-qty);p.frozen=money(p.frozen+qty);}return o;};
+  const bind=()=>{let d;try{d=frame.contentDocument}catch(_){return}if(!d||!d.body)return;sync();renderLedger(d);if(d.title!=='Trade 交易页'||d.documentElement.dataset.tradeDemoV2Bound)return;const buy=d.querySelector('button.buy'),sell=d.querySelector('button.sell'),submit=d.querySelector('button.cta-buy');if(!buy||!sell||!submit)return;d.documentElement.dataset.tradeDemoV2Bound='1';let side='BUY';const setSide=v=>{side=v;select([buy,sell],v==='BUY'?buy:sell);submit.textContent=v==='BUY'?'确认买入':'确认卖出';submit.setAttribute('aria-label',submit.textContent)};setSide('BUY');buy.addEventListener('click',()=>setSide('BUY'));sell.addEventListener('click',()=>setSide('SELL'));
+    const types=[...d.querySelectorAll('button.pill')].filter(b=>['市价','限价','止损'].includes(b.textContent.trim()));types.forEach(b=>b.addEventListener('click',()=>select(types,b)));
+    submit.addEventListener('click',e=>{const inputs=d.querySelectorAll('input'),qty=Number(String(inputs[1]?.value||'').replace(/,/g,'')),price=Number(String(inputs[2]?.value||'').replace(/[^0-9.]/g,'')),type=(types.find(b=>b.classList.contains('on'))?.textContent.trim()||'市价').toUpperCase().replace('止损','STOP').replace('限价','LIMIT').replace('市价','MARKET');if(!Number.isInteger(qty)||qty<=0||!Number.isFinite(price)||price<=0)return;const result=createOrder(d,side,type,qty,price);if(typeof result==='string'){e.preventDefault();e.stopImmediatePropagation();tell(d,result,'alert');return;}setTimeout(()=>{sync();tell(d,`${side==='BUY'?'买入':'卖出'}演示订单已创建（${result.symbol}）`);},0);},true);
+  };
+  frame.addEventListener('click',e=>{const b=e.target.closest?.('[data-demo-action="cancel"]');if(b){if(transition(b.dataset.demoId,'cancelled')){sync();bind();}}});
+  frame.addEventListener('load',()=>setTimeout(bind,0));new MutationObserver(()=>setTimeout(bind,0)).observe(frame,{attributes:true,attributeFilter:['srcdoc']});setInterval(()=>{const d=frame.contentDocument;if(d)renderLedger(d)},250);setTimeout(bind,0);
+  window.__demoTransitionOrder=(id,next)=>{const ok=transition(id,next);if(ok){sync();bind();}return ok;};
 })();
+
 </script></body></html>
