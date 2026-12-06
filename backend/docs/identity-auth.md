@@ -1,6 +1,6 @@
 # 登录、会话与权限接口
 
-本文说明已整合进现有 `com.ace999.trading` Spring Boot 应用的认证与权限实现。前台原型当前仍是本地演示数据，**尚未接入这些 API**。
+本文说明已整合进现有 `com.ace999.trading` Spring Boot 应用的认证与权限实现。`login/index.html` 已接入注册、登录、当前用户、Token 刷新和退出 API；`client/index.html` 的账户、行情与交易数据仍为本地演示数据。
 
 ## 实现范围
 
@@ -108,6 +108,22 @@ HAVING count(*) > 1;
 历史账户没有密码哈希，不能使用本接口直接登录；上线前必须设计经验证的凭据设置/重置流程。当前代码**没有**找回密码邮件、验证码、MFA、KYC 资料采集或审核工作流、VIP 升降级服务，也没有管理员种子账户。首位管理员应由部署负责人通过受控、可追溯的运维流程授予权限，不能向公开注册接口开放管理员自助提权。数据库默认配置及本地 H2 测试不代表已完成生产 PostgreSQL 部署验证。
 
 ## 本地验证
+
+### CORS 与登录页联调
+
+后端仅对 `app.cors.allowed-origins` 中的精确来源开放 `/api/**`，默认允许 `http://127.0.0.1:8001` 和 `http://localhost:8001`。部署到其他来源时设置逗号分隔的 `CORS_ALLOWED_ORIGINS`，例如：
+
+```bash
+CORS_ALLOWED_ORIGINS=https://ui.example.test mvn spring-boot:run
+```
+
+不要在生产配置中使用 `*`。登录页默认请求 `http://127.0.0.1:8080/api/v1`；可在页面 URL 使用 `?apiBase=https%3A%2F%2Fapi.example.test%2Fapi%2Fv1` 覆盖，或在加载脚本前设置 `window.UI_API_BASE`。Token 当前仅保存在 `sessionStorage`，页面关闭后清除，适用于联调而非生产级凭据存储；生产环境应评估 HttpOnly、Secure、SameSite Cookie 与 CSRF 防护方案。
+
+认证浏览器回归（要求后端及静态前端服务已启动）：
+
+```bash
+FRONT_BASE_URL=http://127.0.0.1:8001 python3 -m pytest -q tests/test_auth_frontend_api.py
+```
 
 从 `backend/` 运行：
 
