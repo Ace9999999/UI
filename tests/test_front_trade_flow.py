@@ -340,5 +340,12 @@ def test_buying_power_validation_blocks_overlarge_order(
 def test_tradingview_free_chart_is_embedded_without_order_api(page: Page, trade_frame: FrameLocator):
     """行情图表使用免费 TradingView widget，且不等同于真实交易 API。"""
     expect(page.locator("#tv-free-chart")).to_have_count(1)
-    expect(page.locator('#tv-free-chart script[src*="tradingview.com"]')).to_have_count(1)
+    widget_script = page.locator('#tv-free-chart script[src*="tradingview.com"]')
+    expect(widget_script).to_have_count(1)
+    config = widget_script.text_content() or ""
+    for study in ("MASimple@tv-basicstudies", "MAExp@tv-basicstudies", "RSI@tv-basicstudies", "MACD@tv-basicstudies"):
+        assert study in config
+    assert '"moving average.length":20' in config
+    assert '"moving average exponential.length":50' in config
+    assert '"relative strength index.length":14' in config
     assert page.locator("#tv-free-chart").get_attribute("id") == "tv-free-chart"
