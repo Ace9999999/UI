@@ -224,8 +224,9 @@ document.addEventListener('DOMContentLoaded',ui);setTimeout(ui,50);
       submit.parentElement.insertBefore(feedback,submit);
     }
     const tell=message=>{const line=d.createElement('span');line.textContent=message;feedback.replaceChildren(line);feedback.style.display='block'};
-    child.__demoOrders=[];
-    submit.addEventListener('click',event=>{
+    const hasNativeOrderFlow=Array.isArray(child.__demoOrders)||Boolean(d.querySelector('#order-submit'));
+    if(!hasNativeOrderFlow)child.__demoOrders=[];
+    if(!hasNativeOrderFlow)submit.addEventListener('click',event=>{
       event.preventDefault();
       const inputs=d.querySelectorAll('input');
       const quantity=Number(String(inputs[1]?.value||'').replace(/,/g,''));
