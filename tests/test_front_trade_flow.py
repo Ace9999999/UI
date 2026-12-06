@@ -70,7 +70,7 @@ def feedback_locator(frame: FrameLocator):
     """兼容修复方案可能使用的 status、alert、toast 或显式反馈节点。"""
     return frame.locator(
         '[role="alert"], [role="status"], #order-feedback, .toast'
-    ).locator(":visible").last
+    ).last
 
 
 def test_trade_iframe_and_current_selectors_are_reachable(trade_frame: FrameLocator):
