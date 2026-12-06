@@ -164,7 +164,7 @@ public class IdentityService {
         String afterJson = "{\"permissions\":[\"" + String.join("\",\"", current) + "\"]}";
         jdbc.update("insert into admin_audit(id,operator_id,action,target_type,target_id,before_json,after_json,reason,created_at) values(?,?,?,?,?,?,?,?,?)",
                 UUID.randomUUID(), operatorId.toString(), "USER_PERMISSIONS_UPDATED", "app_user", targetId.toString(),
-                beforeJson, afterJson, "permission grant/revoke via admin API", Instant.now());
+                beforeJson, afterJson, "permission grant/revoke via admin API", java.sql.Timestamp.from(Instant.now()));
         return new AuthDtos.PermissionSet(targetId, current);
     }
 
@@ -195,7 +195,7 @@ public class IdentityService {
         String afterJson = "{\"status\":\"" + to.name() + "\",\"tradeEnabled\":" + change.tradeEnabled() + "}";
         jdbc.update("insert into admin_audit(id,operator_id,action,target_type,target_id,before_json,after_json,reason,created_at) values(?,?,?,?,?,?,?,?,?)",
                 UUID.randomUUID(), operatorId.toString(), "USER_STATUS_UPDATED", "app_user", targetId.toString(),
-                beforeJson, afterJson, change.reason(), Instant.now());
+                beforeJson, afterJson, change.reason(), java.sql.Timestamp.from(Instant.now()));
         return AuthDtos.UserProfile.from(user);
     }
 

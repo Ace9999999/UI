@@ -132,7 +132,6 @@ class ApiContractIntegrationTest {
         user.setTradePermission(true);
         users.saveAndFlush(user);
         permissions.saveAndFlush(new UserPermission(UUID.randomUUID(), userId, "ORDER_CREATE", "TEST_BOOTSTRAP"));
-        permissions.saveAndFlush(new UserPermission(UUID.randomUUID(), userId, "ACCOUNT_READ", "TEST_BOOTSTRAP"));
         UUID accountId = UUID.randomUUID();
         accounts.saveAndFlush(new AccountEntity(accountId, userId, Enums.Currency.USD, available));
         return new Fixture(userId, accountId, accessToken);
