@@ -343,7 +343,14 @@ def test_tradingview_free_chart_is_embedded_without_order_api(page: Page, trade_
     widget_script = page.locator('#tv-free-chart script[src*="tradingview.com"]')
     expect(widget_script).to_have_count(1)
     config = widget_script.text_content() or ""
-    for study in ("MASimple@tv-basicstudies", "MAExp@tv-basicstudies", "RSI@tv-basicstudies", "MACD@tv-basicstudies"):
+    for study in (
+        "MASimple@tv-basicstudies",
+        "MAExp@tv-basicstudies",
+        "RSI@tv-basicstudies",
+        "MACD@tv-basicstudies",
+        "BB@tv-basicstudies",
+        "Stochastic@tv-basicstudies",
+    ):
         assert study in config
     assert '"moving average.length":20' in config
     assert '"moving average exponential.length":50' in config
