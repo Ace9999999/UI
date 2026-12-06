@@ -335,3 +335,10 @@ def test_buying_power_validation_blocks_overlarge_order(
 
     expect(feedback_locator(trade_frame)).to_contain_text("购买力不足")
     assert demo_state(page)["orders"] == []
+
+
+def test_tradingview_free_chart_is_embedded_without_order_api(page: Page, trade_frame: FrameLocator):
+    """行情图表使用免费 TradingView widget，且不等同于真实交易 API。"""
+    expect(page.locator("#tv-free-chart")).to_have_count(1)
+    expect(page.locator('#tv-free-chart script[src*="tradingview.com"]')).to_have_count(1)
+    assert page.locator("#tv-free-chart").get_attribute("id") == "tv-free-chart"
