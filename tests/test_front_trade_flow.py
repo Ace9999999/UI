@@ -1,6 +1,6 @@
 """前台交易页买入/卖出回归测试。
 
-适配对象：/home/ubuntu/UI/client/index.html
+适配对象：仓库内的 client/index.html
 当前页面是外层 HTML + 同源 iframe.srcdoc，不使用 React/Vue 路由。
 
 运行：
@@ -171,7 +171,7 @@ def test_zero_quantity_is_rejected(trade_frame: FrameLocator):
     feedback = feedback_locator(trade_frame)
     expect(feedback).to_contain_text("数量")
 
-    orders = trade_frame.evaluate("window.__demoOrders || []")
+    orders = trade_frame.locator("html").evaluate("() => window.__demoOrders || []")
     assert orders == [], "非法数量不应创建模拟订单"
 
 
@@ -186,7 +186,7 @@ def test_buy_submission_creates_buy_order(trade_frame: FrameLocator):
     feedback = feedback_locator(trade_frame)
     expect(feedback).to_contain_text("买入")
 
-    orders = trade_frame.evaluate("window.__demoOrders || []")
+    orders = trade_frame.locator("html").evaluate("() => window.__demoOrders || []")
     assert len(orders) == 1
     assert orders[0]["side"] == "buy"
     assert orders[0]["symbol"] == "NVDA"
@@ -207,7 +207,7 @@ def test_sell_submission_creates_sell_order(trade_frame: FrameLocator):
     feedback = feedback_locator(trade_frame)
     expect(feedback).to_contain_text("卖出")
 
-    orders = trade_frame.evaluate("window.__demoOrders || []")
+    orders = trade_frame.locator("html").evaluate("() => window.__demoOrders || []")
     assert len(orders) == 1
     assert orders[0]["side"] == "sell"
     assert orders[0]["symbol"] == "NVDA"

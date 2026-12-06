@@ -1,5 +1,6 @@
 package com.ace999.trading.api;
 
+import com.ace999.trading.identity.service.IdentityException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -8,6 +9,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    @ExceptionHandler(IdentityException.class)
+    ResponseEntity<ApiResponse<Void>> identity(IdentityException e) {
+        return ResponseEntity.status(e.getHttpStatus()).body(ApiResponse.error(e.getCode(), e.getMessage()));
+    }
     @ExceptionHandler(BusinessException.class)
     ResponseEntity<ApiResponse<Void>> business(BusinessException e) {
         HttpStatus status = e.getCode() >= 40400 ? HttpStatus.NOT_FOUND : e.getCode() >= 40900 ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST;
