@@ -90,7 +90,9 @@ class OrderLifecycleIntegrationTest {
         assertMoney("7997.00", afterFirstFill.getAvailable());
         assertMoney("1001.50", afterFirstFill.getFrozen());
 
-        assertThrows(BusinessException.class, () -> orderService.fill(order.getId(), firstFill));
+        assertEquals(order.getId(), orderService.fill(order.getId(), firstFill).getId());
+        assertThrows(BusinessException.class, () -> orderService.fill(order.getId(),
+                new OrderService.FillOrder(new BigDecimal("1"), new BigDecimal("999.00"), executionId, operatorId)));
         assertThrows(BusinessException.class, () -> orderService.fill(order.getId(),
                 new OrderService.FillOrder(new BigDecimal("2"), new BigDecimal("1000.00"),
                         UUID.randomUUID(), operatorId)));
@@ -167,6 +169,21 @@ class OrderLifecycleIntegrationTest {
         assertEquals(0, orders.findByUserIdOrderByCreatedAtDesc(frozen.userId()).size());
         assertEquals(0, ledger.findByUserIdOrderByCreatedAtDesc(frozen.userId()).size());
         assertMoney("1000.00", accounts.findById(frozen.accountId()).orElseThrow().getAvailable());
+    }
+
+    @Test
+    void minimumFeeIsChargedOnceAcrossManyPartialFills() {
+        Fixture fixture = createFixture(new BigDecimal("100.00"), Enums.UserStatus.ACTIVE, true);
+        UUID operatorId = UUID.randomUUID();
+        TradeOrderEntity order = orderService.create(request(fixture, Enums.Side.BUY, new BigDecimal("2"),
+                BigDecimal.ONE, "small-partials-" + fixture.userId(), operatorId));
+        orderService.fill(order.getId(), new OrderService.FillOrder(BigDecimal.ONE, BigDecimal.ONE, UUID.randomUUID(), operatorId));
+        orderService.fill(order.getId(), new OrderService.FillOrder(BigDecimal.ONE, BigDecimal.ONE, UUID.randomUUID(), operatorId));
+        AccountEntity finalAccount = accounts.findById(fixture.accountId()).orElseThrow();
+        assertMoney("97.00", finalAccount.getAvailable());
+        assertMoney("0.00", finalAccount.getFrozen());
+        assertMoney("97.00", finalAccount.getTotal());
+        assertMoney("2.00", positions.findByUserIdAndSymbol(fixture.userId(), "AAPL").orElseThrow().getQuantity());
     }
 
     private Fixture createFixture(BigDecimal available, Enums.UserStatus status, boolean tradePermission) {

@@ -60,10 +60,10 @@ class AccountLedgerIntegrationTest {
         LedgerEntryEntity hold = entry(wallet.userId(), businessId, Enums.LedgerType.ORDER_FREEZE);
         assertEquals(Enums.Direction.HOLD, hold.getDirection());
         assertMoney("1000.00", hold.getBefore());
-        assertMoney("900.00", hold.getAfter());
+        assertMoney("1000.00", hold.getAfter());
         LedgerEntryEntity release = entry(wallet.userId(), businessId, Enums.LedgerType.ORDER_RELEASE);
         assertEquals(Enums.Direction.RELEASE, release.getDirection());
-        assertMoney("900.00", release.getBefore());
+        assertMoney("1000.00", release.getBefore());
         assertMoney("1000.00", release.getAfter());
     }
 
@@ -130,8 +130,8 @@ class AccountLedgerIntegrationTest {
         assertEquals(Enums.Direction.IN, credit.getDirection());
         assertMoney("50.00", credit.getAmount());
         assertMoney("2.00", credit.getFee());
-        assertMoney("800.00", credit.getBefore());
-        assertMoney("848.00", credit.getAfter());
+        assertMoney("898.00", credit.getBefore());
+        assertMoney("946.00", credit.getAfter());
         assertEquals(3, ledger.findByUserIdOrderByCreatedAtDesc(wallet.userId()).size());
     }
 

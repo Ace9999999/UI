@@ -2,15 +2,23 @@ package com.ace999.trading;
 
 import com.ace999.trading.api.BusinessException;
 import com.ace999.trading.domain.AccountEntity;
+import com.ace999.trading.domain.AccountKind;
+import com.ace999.trading.domain.AccountTransferEntity;
 import com.ace999.trading.domain.AppUserEntity;
 import com.ace999.trading.domain.Enums;
 import com.ace999.trading.domain.LedgerEntryEntity;
+import com.ace999.trading.domain.PaymentDepositEntity;
 import com.ace999.trading.domain.TradeOrderEntity;
 import com.ace999.trading.repository.AccountRepository;
+import com.ace999.trading.repository.AccountTransferRepository;
 import com.ace999.trading.repository.LedgerRepository;
 import com.ace999.trading.repository.OrderRepository;
+import com.ace999.trading.repository.PaymentCallbackEventRepository;
+import com.ace999.trading.repository.PaymentDepositRepository;
 import com.ace999.trading.repository.UserRepository;
+import com.ace999.trading.service.AccountTransferService;
 import com.ace999.trading.service.OrderService;
+import com.ace999.trading.service.PaymentService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +48,11 @@ class PostgresConcurrencyIntegrationTest {
     @Autowired OrderRepository orders;
     @Autowired LedgerRepository ledger;
     @Autowired OrderService orderService;
+    @Autowired PaymentService paymentService;
+    @Autowired PaymentDepositRepository deposits;
+    @Autowired PaymentCallbackEventRepository callbackEvents;
+    @Autowired AccountTransferService transferService;
+    @Autowired AccountTransferRepository transfers;
 
     @Test
     void concurrentOrdersCannotOverReserveTheSamePostgresAccount() throws Exception {
@@ -99,7 +112,7 @@ class PostgresConcurrencyIntegrationTest {
             assertEquals(Enums.LedgerType.ORDER_FREEZE, entry.getType());
             assertEquals(Enums.Direction.HOLD, entry.getDirection());
             assertMoney("236.20", entry.getAmount());
-            assertMoney("236.20", entry.getBefore().subtract(entry.getAfter()));
+            assertMoney("0", entry.getBefore().subtract(entry.getAfter()));
         }
         assertTrue(createdOrders.stream().allMatch(order -> order.getStatus() == Enums.OrderStatus.APPROVED));
     }
@@ -144,6 +157,98 @@ class PostgresConcurrencyIntegrationTest {
         assertEquals(1, ledger.findByUserIdOrderByCreatedAtDesc(fixture.userId()).size());
     }
 
+    @Test
+    void concurrentReplayOfOnePaymentEventCreditsPostgresAccountExactlyOnce() throws Exception {
+        FundingFixture fixture = createFundingFixture(new BigDecimal("5.00"), BigDecimal.ZERO);
+        PaymentDepositEntity deposit = paymentService.createDeposit(new PaymentService.CreateDeposit(fixture.userId(),
+                fixture.mainAccountId(), new BigDecimal("75.00"), "pg-deposit-" + fixture.userId(), null));
+        PaymentService.PaymentCallback callback = new PaymentService.PaymentCallback("pg-event-" + deposit.getId(),
+                deposit.getId(), new BigDecimal("75.00"), Enums.Currency.USD, true, "pg-provider-ref");
+        CountDownLatch ready = new CountDownLatch(WORKERS);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(WORKERS);
+        List<Future<UUID>> results = new ArrayList<>();
+        try {
+            for (int i = 0; i < WORKERS; i++) results.add(pool.submit(() -> {
+                ready.countDown();
+                if (!start.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("支付并发起跑闸门超时");
+                return paymentService.handleCallback(callback).getId();
+            }));
+            assertTrue(ready.await(20, TimeUnit.SECONDS), "支付工作线程未全部就绪");
+            start.countDown();
+            for (Future<UUID> result : results) assertEquals(deposit.getId(), result.get(60, TimeUnit.SECONDS));
+        } finally {
+            start.countDown(); pool.shutdownNow();
+            assertTrue(pool.awaitTermination(20, TimeUnit.SECONDS), "支付并发线程未按时结束");
+        }
+        assertMoney("80.00", accounts.findById(fixture.mainAccountId()).orElseThrow().getTotal());
+        assertEquals(1, ledger.findByUserIdOrderByCreatedAtDesc(fixture.userId()).size());
+        assertEquals(1, callbackEvents.countByDepositId(deposit.getId()));
+    }
+
+    @Test
+    void simultaneousOppositeDirectionTransfersUseDeterministicPostgresLockOrder() throws Exception {
+        FundingFixture fixture = createFundingFixture(new BigDecimal("1000.00"), new BigDecimal("1000.00"));
+        CountDownLatch ready = new CountDownLatch(WORKERS);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(WORKERS);
+        List<Future<AccountTransferEntity>> results = new ArrayList<>();
+        try {
+            for (int i = 0; i < WORKERS; i++) {
+                final boolean mainToTrading = i % 2 == 0;
+                final int sequence = i;
+                results.add(pool.submit(() -> {
+                    ready.countDown();
+                    if (!start.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("划转并发起跑闸门超时");
+                    UUID source = mainToTrading ? fixture.mainAccountId() : fixture.tradingAccountId();
+                    UUID target = mainToTrading ? fixture.tradingAccountId() : fixture.mainAccountId();
+                    return transferService.transfer(new AccountTransferService.Transfer(fixture.userId(), source, target,
+                            new BigDecimal("10.00"), "pg-transfer-" + sequence, null));
+                }));
+            }
+            assertTrue(ready.await(20, TimeUnit.SECONDS), "划转工作线程未全部就绪");
+            start.countDown();
+            for (Future<AccountTransferEntity> result : results) assertEquals("COMPLETED", result.get(60, TimeUnit.SECONDS).getStatus());
+        } finally {
+            start.countDown(); pool.shutdownNow();
+            assertTrue(pool.awaitTermination(20, TimeUnit.SECONDS), "划转并发线程未按时结束");
+        }
+        assertMoney("1000.00", accounts.findById(fixture.mainAccountId()).orElseThrow().getAvailable());
+        assertMoney("1000.00", accounts.findById(fixture.tradingAccountId()).orElseThrow().getAvailable());
+        assertEquals(WORKERS, transfers.countByUserId(fixture.userId()));
+        assertEquals(WORKERS * 3, ledger.findByUserIdOrderByCreatedAtDesc(fixture.userId()).size());
+    }
+
+    @Test
+    void concurrentReplayOfOneTransferIdempotencyKeyCreatesOneTransferAndTwoSidedLedger() throws Exception {
+        FundingFixture fixture = createFundingFixture(new BigDecimal("1000.00"), BigDecimal.ZERO);
+        AccountTransferService.Transfer request = new AccountTransferService.Transfer(fixture.userId(),
+                fixture.mainAccountId(), fixture.tradingAccountId(), new BigDecimal("100.00"),
+                "pg-transfer-replay-" + fixture.userId(), null);
+        CountDownLatch ready = new CountDownLatch(WORKERS);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(WORKERS);
+        List<Future<UUID>> results = new ArrayList<>();
+        try {
+            for (int i = 0; i < WORKERS; i++) results.add(pool.submit(() -> {
+                ready.countDown();
+                if (!start.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("划转幂等起跑闸门超时");
+                return transferService.transfer(request).getId();
+            }));
+            assertTrue(ready.await(20, TimeUnit.SECONDS), "划转幂等线程未全部就绪");
+            start.countDown();
+            UUID id = results.get(0).get(60, TimeUnit.SECONDS);
+            for (Future<UUID> result : results) assertEquals(id, result.get(60, TimeUnit.SECONDS));
+        } finally {
+            start.countDown(); pool.shutdownNow();
+            assertTrue(pool.awaitTermination(20, TimeUnit.SECONDS), "划转幂等线程未按时结束");
+        }
+        assertMoney("900.00", accounts.findById(fixture.mainAccountId()).orElseThrow().getAvailable());
+        assertMoney("100.00", accounts.findById(fixture.tradingAccountId()).orElseThrow().getAvailable());
+        assertEquals(1, transfers.countByUserId(fixture.userId()));
+        assertEquals(3, ledger.findByUserIdOrderByCreatedAtDesc(fixture.userId()).size());
+    }
+
     private Fixture createFixture(BigDecimal openingBalance) {
         UUID userId = UUID.randomUUID();
         UUID accountId = UUID.randomUUID();
@@ -151,6 +256,16 @@ class PostgresConcurrencyIntegrationTest {
                 true, "VIP_0"));
         accounts.save(new AccountEntity(accountId, userId, Enums.Currency.USD, openingBalance));
         return new Fixture(userId, accountId);
+    }
+
+    private FundingFixture createFundingFixture(BigDecimal mainBalance, BigDecimal tradingBalance) {
+        UUID userId = UUID.randomUUID();
+        UUID mainId = UUID.randomUUID();
+        UUID tradingId = UUID.randomUUID();
+        users.save(new AppUserEntity(userId, "pg-funding-" + userId + "@example.test", Enums.UserStatus.ACTIVE, true, "VIP_0"));
+        accounts.save(new AccountEntity(mainId, userId, Enums.Currency.USD, AccountKind.MAIN, mainBalance));
+        accounts.save(new AccountEntity(tradingId, userId, Enums.Currency.USD, AccountKind.TRADING, tradingBalance));
+        return new FundingFixture(userId, mainId, tradingId);
     }
 
     private static OrderService.CreateOrder request(Fixture fixture, String idempotencyKey) {
@@ -163,4 +278,5 @@ class PostgresConcurrencyIntegrationTest {
     }
 
     private record Fixture(UUID userId, UUID accountId) { }
+    private record FundingFixture(UUID userId, UUID mainAccountId, UUID tradingAccountId) { }
 }

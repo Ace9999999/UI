@@ -1,16 +1,175 @@
 package com.ace999.trading.service;
 
-import com.ace999.trading.api.BusinessException;import com.ace999.trading.domain.*;import com.ace999.trading.repository.*;import org.springframework.stereotype.Service;import org.springframework.transaction.annotation.Transactional;import java.math.BigDecimal;import java.math.RoundingMode;import java.util.UUID;
+import com.ace999.trading.api.BusinessException;
+import com.ace999.trading.domain.*;
+import com.ace999.trading.repository.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.UUID;
 
-@Service public class OrderService {
- private static final BigDecimal RATE=new BigDecimal("0.0015"),MIN_FEE=BigDecimal.ONE,MARKET_BUFFER=new BigDecimal("0.05");
- private final UserRepository users;private final AccountRepository accounts;private final PositionRepository positions;private final OrderRepository orders;private final LedgerService ledger;private final PriceProvider prices;
- public OrderService(UserRepository users,AccountRepository accounts,PositionRepository positions,OrderRepository orders,LedgerService ledger,PriceProvider prices){this.users=users;this.accounts=accounts;this.positions=positions;this.orders=orders;this.ledger=ledger;this.prices=prices;}
- public record CreateOrder(UUID userId,UUID accountId,String symbol,Enums.Side side,Enums.OrderType type,BigDecimal quantity,BigDecimal limitPrice,String idempotencyKey,UUID operatorId) {}
- public record FillOrder(BigDecimal quantity,BigDecimal price,UUID executionId,UUID operatorId) {}
- @Transactional public TradeOrderEntity create(CreateOrder c){if(c.idempotencyKey()==null||c.idempotencyKey().isBlank())throw BusinessException.invalid("缺少 Idempotency-Key");var previous=orders.findByUserIdAndIdempotencyKey(c.userId(),c.idempotencyKey());if(previous.isPresent()){TradeOrderEntity o=previous.get();boolean samePrice=o.getLimitPrice()==null?c.limitPrice()==null:c.limitPrice()!=null&&o.getLimitPrice().compareTo(c.limitPrice())==0;if(!o.getSymbol().equals(c.symbol())||o.getSide()!=c.side()||o.getType()!=c.type()||!o.getAccountId().equals(c.accountId())||o.getQuantity().compareTo(c.quantity())!=0||!samePrice)throw BusinessException.conflict("相同幂等键对应不同请求");return o;}AppUserEntity u=users.findById(c.userId()).orElseThrow(()->BusinessException.notFound("用户不存在"));if(!u.canTrade())throw BusinessException.invalid("用户状态或交易权限不允许下单");if(c.quantity()==null||c.quantity().signum()<=0||c.quantity().stripTrailingZeros().scale()>0)throw BusinessException.invalid("数量必须是正整数");PriceProvider.Quote q=prices.quote(c.symbol());if(!q.tradable()||!q.marketOpen())throw BusinessException.invalid("证券不可交易或当前非交易时段");BigDecimal px=c.type()==Enums.OrderType.MARKET?q.lastPrice():c.limitPrice();if(px==null||px.signum()<=0)throw BusinessException.invalid("委托价格必须大于零");if(c.type()==Enums.OrderType.LIMIT&&c.limitPrice()==null)throw BusinessException.invalid("限价单必须指定限价");BigDecimal gross=px.multiply(c.quantity()),fee=fee(gross),reserve=gross.add(fee).add(c.type()==Enums.OrderType.MARKET?gross.multiply(MARKET_BUFFER):BigDecimal.ZERO);AccountEntity a=accounts.lockById(c.accountId()).orElseThrow(()->BusinessException.notFound("资金账户不存在"));if(!a.getUserId().equals(c.userId()))throw BusinessException.invalid("账户归属错误");if(!q.currency().equals(a.getCurrency()))throw BusinessException.invalid("账户币种与证券币种不匹配");previous=orders.findByUserIdAndIdempotencyKey(c.userId(),c.idempotencyKey());if(previous.isPresent()){TradeOrderEntity o=previous.get();boolean samePrice=o.getLimitPrice()==null?c.limitPrice()==null:c.limitPrice()!=null&&o.getLimitPrice().compareTo(c.limitPrice())==0;if(!o.getSymbol().equals(c.symbol())||o.getSide()!=c.side()||o.getType()!=c.type()||!o.getAccountId().equals(c.accountId())||o.getQuantity().compareTo(c.quantity())!=0||!samePrice)throw BusinessException.conflict("相同幂等键对应不同请求");return o;}UUID id=UUID.randomUUID();BigDecimal reserved=BigDecimal.ZERO;if(c.side()==Enums.Side.BUY){ledger.freeze(a,reserve,Enums.LedgerType.ORDER_FREEZE,id,"ORDER",c.operatorId());reserved=reserve;}else{PositionEntity p=positions.lockByUserAndSymbol(c.userId(),c.symbol()).orElseThrow(()->BusinessException.invalid("无可卖持仓"));if(p.getAvailable().compareTo(c.quantity())<0)throw BusinessException.invalid("可卖数量不足");p.freeze(c.quantity());}TradeOrderEntity o=new TradeOrderEntity(id,c.userId(),c.accountId(),c.symbol(),q.market(),q.currency(),c.side(),c.type(),c.quantity(),c.limitPrice(),reserved,c.idempotencyKey(),c.operatorId());o.transition(Enums.OrderStatus.PENDING);if(c.type()==Enums.OrderType.MARKET||c.type()==Enums.OrderType.LIMIT)o.transition(Enums.OrderStatus.APPROVED);return orders.save(o);}
- @Transactional public TradeOrderEntity cancel(UUID orderId,UUID operator){TradeOrderEntity o=orders.lockById(orderId).orElseThrow(()->BusinessException.notFound("订单不存在"));if(!(o.getStatus()==Enums.OrderStatus.CREATED||o.getStatus()==Enums.OrderStatus.APPROVED||o.getStatus()==Enums.OrderStatus.PARTIAL_FILLED))throw BusinessException.conflict("当前订单状态不可撤销");o.transition(Enums.OrderStatus.CANCEL_PENDING);if(o.getSide()==Enums.Side.BUY&&o.getReserved().signum()>0){AccountEntity a=accounts.lockById(o.getAccountId()).orElseThrow();ledger.unfreeze(a,o.getReserved(),Enums.LedgerType.ORDER_RELEASE,o.getId(),"ORDER",operator);o.clearReserved();}if(o.getSide()==Enums.Side.SELL){positions.lockByUserAndSymbol(o.getUserId(),o.getSymbol()).orElseThrow().unfreeze(o.remaining());}o.transition(Enums.OrderStatus.CANCELLED);return o;}
- @Transactional public TradeOrderEntity fill(UUID orderId,FillOrder f){TradeOrderEntity o=orders.lockById(orderId).orElseThrow(()->BusinessException.notFound("订单不存在"));if(!(o.getStatus()==Enums.OrderStatus.APPROVED||o.getStatus()==Enums.OrderStatus.PARTIAL_FILLED))throw BusinessException.conflict("订单当前状态不可成交");if(f.quantity()==null||f.quantity().signum()<=0||o.getFilled().add(f.quantity()).compareTo(o.getQuantity())>0)throw BusinessException.invalid("成交数量不合法");BigDecimal px=f.price()==null?prices.quote(o.getSymbol()).lastPrice():f.price();if(px.signum()<=0)throw BusinessException.invalid("成交价必须大于零");BigDecimal gross=px.multiply(f.quantity()),fee=fee(gross);AccountEntity a=accounts.lockById(o.getAccountId()).orElseThrow();if(o.getSide()==Enums.Side.BUY){BigDecimal cost=gross.add(fee);if(cost.compareTo(o.getReserved())>0)throw BusinessException.conflict("成交价超出冻结额度；订单未变更");ledger.debitFrozen(a,gross,fee,Enums.LedgerType.BUY,f.executionId(),"EXECUTION",f.operatorId());PositionEntity p=positions.lockByUserAndSymbol(o.getUserId(),o.getSymbol()).orElseGet(()->positions.save(new PositionEntity(UUID.randomUUID(),o.getUserId(),o.getAccountId(),o.getSymbol(),prices.quote(o.getSymbol()).market(),o.getCurrency())));p.buy(f.quantity(),px,fee);o.fill(f.quantity(),cost);}else{PositionEntity p=positions.lockByUserAndSymbol(o.getUserId(),o.getSymbol()).orElseThrow();p.sellFrozen(f.quantity(),px,fee);ledger.credit(a,gross,fee,Enums.LedgerType.SELL,f.executionId(),"EXECUTION",f.operatorId());o.fill(f.quantity(),BigDecimal.ZERO);}if(o.getStatus()==Enums.OrderStatus.FILLED&&o.getSide()==Enums.Side.BUY&&o.getReserved().signum()>0){ledger.unfreeze(a,o.getReserved(),Enums.LedgerType.ORDER_RELEASE,o.getId(),"ORDER",f.operatorId());o.clearReserved();}return o;}
- @Transactional public TradeOrderEntity settle(UUID id,UUID operator){TradeOrderEntity o=orders.lockById(id).orElseThrow(()->BusinessException.notFound("订单不存在"));o.transition(Enums.OrderStatus.SETTLED);return o;}
- private BigDecimal fee(BigDecimal gross){return gross.multiply(RATE).max(MIN_FEE).setScale(8,RoundingMode.HALF_UP);}
+@Service
+public class OrderService {
+    private static final BigDecimal RATE = new BigDecimal("0.0015");
+    private static final BigDecimal MIN_FEE = BigDecimal.ONE;
+    private static final BigDecimal MARKET_BUFFER = new BigDecimal("0.05");
+    private final UserRepository users;
+    private final AccountRepository accounts;
+    private final PositionRepository positions;
+    private final OrderRepository orders;
+    private final TradeExecutionRepository executions;
+    private final LedgerService ledger;
+    private final PriceProvider prices;
+
+    public OrderService(UserRepository users, AccountRepository accounts, PositionRepository positions,
+                        OrderRepository orders, TradeExecutionRepository executions,
+                        LedgerService ledger, PriceProvider prices) {
+        this.users = users; this.accounts = accounts; this.positions = positions; this.orders = orders;
+        this.executions = executions; this.ledger = ledger; this.prices = prices;
+    }
+    public record CreateOrder(UUID userId, UUID accountId, String symbol, Enums.Side side, Enums.OrderType type,
+                              BigDecimal quantity, BigDecimal limitPrice, String idempotencyKey, UUID operatorId) {}
+    public record FillOrder(BigDecimal quantity, BigDecimal price, UUID executionId, UUID operatorId) {}
+
+    @Transactional
+    public TradeOrderEntity create(CreateOrder c) {
+        requireKey(c.idempotencyKey());
+        var previous = orders.findByUserIdAndIdempotencyKey(c.userId(), c.idempotencyKey());
+        if (previous.isPresent()) return replay(previous.get(), c);
+        AppUserEntity user = users.findById(c.userId()).orElseThrow(() -> BusinessException.notFound("用户不存在"));
+        if (!user.canTrade()) throw BusinessException.invalid("用户状态或交易权限不允许下单");
+        if (c.quantity() == null || c.quantity().signum() <= 0 || c.quantity().stripTrailingZeros().scale() > 0)
+            throw BusinessException.invalid("数量必须是正整数");
+        PriceProvider.Quote quote = prices.quote(c.symbol());
+        if (!quote.tradable() || !quote.marketOpen()) throw BusinessException.invalid("证券不可交易或当前非交易时段");
+        BigDecimal price = c.type() == Enums.OrderType.MARKET ? quote.lastPrice() : c.limitPrice();
+        if (price == null || price.signum() <= 0) throw BusinessException.invalid("委托价格必须大于零");
+        if (c.type() == Enums.OrderType.LIMIT && c.limitPrice() == null) throw BusinessException.invalid("限价单必须指定限价");
+        BigDecimal gross = price.multiply(c.quantity());
+        BigDecimal reserve = gross.add(fee(gross)).add(c.type() == Enums.OrderType.MARKET ? gross.multiply(MARKET_BUFFER) : BigDecimal.ZERO);
+        AccountEntity account = accounts.lockById(c.accountId()).orElseThrow(() -> BusinessException.notFound("资金账户不存在"));
+        if (!account.getUserId().equals(c.userId())) throw BusinessException.invalid("账户归属错误");
+        if (account.getCurrency() != quote.currency()) throw BusinessException.invalid("账户币种与证券币种不匹配");
+        previous = orders.findByUserIdAndIdempotencyKey(c.userId(), c.idempotencyKey());
+        if (previous.isPresent()) return replay(previous.get(), c);
+        UUID id = UUID.randomUUID();
+        BigDecimal reserved = BigDecimal.ZERO;
+        if (c.side() == Enums.Side.BUY) {
+            ledger.freeze(account, reserve, Enums.LedgerType.ORDER_FREEZE, id, "ORDER", c.operatorId());
+            reserved = reserve;
+        } else {
+            PositionEntity position = positions.lockByUserAndSymbol(c.userId(), c.symbol())
+                    .orElseThrow(() -> BusinessException.invalid("无可卖持仓"));
+            if (!position.getAccountId().equals(account.getId())) throw BusinessException.invalid("该持仓不属于指定交易账户");
+            if (position.getAvailable().compareTo(c.quantity()) < 0) throw BusinessException.invalid("可卖数量不足");
+            position.freeze(c.quantity());
+        }
+        TradeOrderEntity order = new TradeOrderEntity(id, c.userId(), c.accountId(), c.symbol(), quote.market(),
+                quote.currency(), c.side(), c.type(), c.quantity(), c.limitPrice(), reserved, c.idempotencyKey(), c.operatorId());
+        order.transition(Enums.OrderStatus.PENDING);
+        if (c.type() == Enums.OrderType.MARKET || c.type() == Enums.OrderType.LIMIT) order.transition(Enums.OrderStatus.APPROVED);
+        return orders.save(order);
+    }
+
+    @Transactional
+    public TradeOrderEntity cancel(UUID orderId, UUID operator) {
+        TradeOrderEntity order = orders.lockById(orderId).orElseThrow(() -> BusinessException.notFound("订单不存在"));
+        if (!(order.getStatus() == Enums.OrderStatus.CREATED || order.getStatus() == Enums.OrderStatus.APPROVED
+                || order.getStatus() == Enums.OrderStatus.PARTIAL_FILLED))
+            throw BusinessException.conflict("当前订单状态不可撤销");
+        users.lockById(order.getUserId()).orElseThrow(() -> BusinessException.notFound("用户不存在"));
+        order.transition(Enums.OrderStatus.CANCEL_PENDING);
+        if (order.getSide() == Enums.Side.SELL) {
+            PositionEntity position = positions.lockByUserAndSymbol(order.getUserId(), order.getSymbol()).orElseThrow();
+            if (!position.getAccountId().equals(order.getAccountId())) throw BusinessException.conflict("订单持仓账户不一致");
+            position.unfreeze(order.remaining());
+        } else if (order.getReserved().signum() > 0) {
+            AccountEntity account = accounts.lockById(order.getAccountId()).orElseThrow();
+            ledger.unfreeze(account, order.getReserved(), Enums.LedgerType.ORDER_RELEASE, order.getId(), "ORDER", operator);
+            order.clearReserved();
+        }
+        order.transition(Enums.OrderStatus.CANCELLED);
+        return order;
+    }
+
+    @Transactional
+    public TradeOrderEntity fill(UUID orderId, FillOrder fill) {
+        if (fill == null || fill.executionId() == null) throw BusinessException.invalid("成交必须提供唯一 executionId");
+        if (fill.quantity() == null || fill.quantity().signum() <= 0) throw BusinessException.invalid("成交数量必须大于零");
+        TradeOrderEntity order = orders.lockById(orderId).orElseThrow(() -> BusinessException.notFound("订单不存在"));
+        var previousExecution = executions.findById(fill.executionId());
+        if (previousExecution.isPresent()) return replayExecution(order, previousExecution.get(), fill);
+        if (!(order.getStatus() == Enums.OrderStatus.APPROVED || order.getStatus() == Enums.OrderStatus.PARTIAL_FILLED))
+            throw BusinessException.conflict("订单当前状态不可成交");
+        if (fill.quantity() == null || fill.quantity().signum() <= 0
+                || order.getFilled().add(fill.quantity()).compareTo(order.getQuantity()) > 0)
+            throw BusinessException.invalid("成交数量不合法");
+        BigDecimal price = fill.price() == null ? prices.quote(order.getSymbol()).lastPrice() : fill.price();
+        if (price == null || price.signum() <= 0) throw BusinessException.invalid("成交价必须大于零");
+
+        // Stable user-level lock prevents two first fills from racing to create the same absent position.
+        users.lockById(order.getUserId()).orElseThrow(() -> BusinessException.notFound("用户不存在"));
+        PositionEntity position = positions.lockByUserAndSymbol(order.getUserId(), order.getSymbol()).orElse(null);
+        if (position != null && !position.getAccountId().equals(order.getAccountId()))
+            throw BusinessException.conflict("证券持仓已归属其他账户，不能跨账户合并成交");
+        AccountEntity account = accounts.lockById(order.getAccountId()).orElseThrow(() -> BusinessException.notFound("资金账户不存在"));
+        BigDecimal gross = price.multiply(fill.quantity());
+        BigDecimal previousGross = executions.sumGrossByOrderId(order.getId());
+        BigDecimal feeDelta = fee(previousGross.add(gross)).subtract(fee(previousGross));
+        if (feeDelta.signum() < 0) throw BusinessException.conflict("累计手续费计算异常");
+
+        if (order.getSide() == Enums.Side.BUY) {
+            BigDecimal cost = gross.add(feeDelta);
+            if (cost.compareTo(order.getReserved()) > 0) throw BusinessException.conflict("成交价超出冻结额度；订单未变更");
+            ledger.debitFrozen(account, gross, feeDelta, Enums.LedgerType.BUY, fill.executionId(), "EXECUTION", fill.operatorId());
+            if (position == null) {
+                position = positions.save(new PositionEntity(UUID.randomUUID(), order.getUserId(), order.getAccountId(),
+                        order.getSymbol(), prices.quote(order.getSymbol()).market(), order.getCurrency()));
+            }
+            position.buy(fill.quantity(), price, feeDelta);
+            order.fill(fill.quantity(), cost);
+        } else {
+            if (position == null) throw BusinessException.conflict("成交持仓不存在");
+            position.sellFrozen(fill.quantity(), price, feeDelta);
+            ledger.credit(account, gross, feeDelta, Enums.LedgerType.SELL, fill.executionId(), "EXECUTION", fill.operatorId());
+            order.fill(fill.quantity(), BigDecimal.ZERO);
+        }
+        executions.save(new TradeExecutionEntity(fill.executionId(), order.getId(), order.getUserId(),
+                fill.quantity(), price, gross, feeDelta));
+        if (order.getStatus() == Enums.OrderStatus.FILLED && order.getSide() == Enums.Side.BUY && order.getReserved().signum() > 0) {
+            ledger.unfreeze(account, order.getReserved(), Enums.LedgerType.ORDER_RELEASE, order.getId(), "ORDER", fill.operatorId());
+            order.clearReserved();
+        }
+        return order;
+    }
+
+    @Transactional
+    public TradeOrderEntity settle(UUID id, UUID operator) {
+        TradeOrderEntity order = orders.lockById(id).orElseThrow(() -> BusinessException.notFound("订单不存在"));
+        order.transition(Enums.OrderStatus.SETTLED);
+        return order;
+    }
+
+    private BigDecimal fee(BigDecimal gross) {
+        if (gross.signum() <= 0) return BigDecimal.ZERO.setScale(8, RoundingMode.HALF_UP);
+        return gross.multiply(RATE).max(MIN_FEE).setScale(8, RoundingMode.HALF_UP);
+    }
+    private static TradeOrderEntity replay(TradeOrderEntity old, CreateOrder c) {
+        boolean samePrice = old.getLimitPrice() == null ? c.limitPrice() == null
+                : c.limitPrice() != null && old.getLimitPrice().compareTo(c.limitPrice()) == 0;
+        if (!old.getSymbol().equals(c.symbol()) || old.getSide() != c.side() || old.getType() != c.type()
+                || !old.getAccountId().equals(c.accountId()) || old.getQuantity().compareTo(c.quantity()) != 0 || !samePrice)
+            throw BusinessException.conflict("相同幂等键对应不同请求");
+        return old;
+    }
+    private static TradeOrderEntity replayExecution(TradeOrderEntity order, TradeExecutionEntity prior, FillOrder fill) {
+        if (!prior.getOrderId().equals(order.getId()) || prior.getQuantity().compareTo(fill.quantity()) != 0
+                || (fill.price() != null && prior.getPrice().compareTo(fill.price()) != 0))
+            throw BusinessException.conflict("executionId 已用于不同成交请求");
+        return order;
+    }
+    private static void requireKey(String key) {
+        if (key == null || key.isBlank() || key.length() > 128) throw BusinessException.invalid("缺少或无效的 Idempotency-Key");
+    }
 }
