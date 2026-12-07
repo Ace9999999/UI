@@ -19,6 +19,7 @@ import re
 from urllib.parse import quote
 
 import pytest
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, FrameLocator, expect
 
 
@@ -43,7 +44,17 @@ def trade_frame(page: Page) -> FrameLocator:
     frame.get_by_text("交易", exact=True).first.click()
     expect(frame.locator("body")).to_contain_text("下单")
     # title 元素在部分 Chromium 版本中 textContent 为空，使用 JS document.title 读取。
-    assert frame.locator("html").evaluate("() => document.title") == "Trade 交易页"
+    title = None
+    for _ in range(10):
+        try:
+            title = frame.locator("html").evaluate("() => document.title")
+        except PlaywrightError:
+            page.wait_for_timeout(50)
+            continue
+        if title == "Trade 交易页":
+            break
+        page.wait_for_timeout(50)
+    assert title == "Trade 交易页"
     return frame
 
 
@@ -343,6 +354,7 @@ def test_tradingview_free_chart_is_embedded_without_order_api(page: Page, trade_
     widget_script = page.locator('#tv-free-chart script[src*="tradingview.com"]')
     expect(widget_script).to_have_count(1)
     config = widget_script.text_content() or ""
+    assert '"symbol":"NASDAQ:AAPL"' in config
     for study in (
         "MASimple@tv-basicstudies",
         "MAExp@tv-basicstudies",
@@ -350,9 +362,22 @@ def test_tradingview_free_chart_is_embedded_without_order_api(page: Page, trade_
         "MACD@tv-basicstudies",
         "BB@tv-basicstudies",
         "Stochastic@tv-basicstudies",
+        "Volume@tv-basicstudies",
+        "IchimokuCloud@tv-basicstudies",
     ):
         assert study in config
     assert '"moving average.length":20' in config
     assert '"moving average exponential.length":50' in config
     assert '"relative strength index.length":14' in config
     assert page.locator("#tv-free-chart").get_attribute("id") == "tv-free-chart"
+
+
+def test_tradingview_chart_is_responsive_on_mobile(page: Page, trade_frame: FrameLocator):
+    """手机宽度下图表不得超出视口或制造横向滚动。"""
+    page.set_viewport_size({"width": 390, "height": 844})
+    chart = page.locator("#tv-free-chart")
+    box = chart.bounding_box()
+    assert box is not None
+    assert box["width"] <= 390
+    assert box["x"] >= 0
+    assert page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth + 1")
