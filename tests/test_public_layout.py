@@ -43,7 +43,7 @@ def test_public_pages_fit_viewport_and_login_cannot_send_credentials(browser, wi
 
     with context:
         page = context.new_page()
-        for route in ("/", "/client/"):
+        for route in ("/", "/client/demo.html"):
             assert page.goto(BASE_URL + route).status == 200
             assert_no_horizontal_overflow(page, width)
         if width == 390:
@@ -81,7 +81,7 @@ def test_mobile_simulation_updates_orders_cash_and_holdings(browser):
     with context:
         context.route("**/*", allow_reads_only)
         page = context.new_page()
-        assert page.goto(BASE_URL + "/client/").status == 200
+        assert page.goto(BASE_URL + "/client/demo.html").status == 200
         frame = page.frame_locator("#v")
         assets_nav = frame.locator('.fg:visible button[data-a="go"][data-v="assets"]')
         home_nav = frame.locator('.fg:visible button[data-a="go"][data-v="market"]')
@@ -135,7 +135,7 @@ def test_mobile_duplicate_confirmation_and_cancellation_leave_cash_and_position_
                 route.continue_()
 
         context.route("**/*", block_writes)
-        assert page.goto(BASE_URL + "/client/").status == 200
+        assert page.goto(BASE_URL + "/client/demo.html").status == 200
         frame = page.frame_locator("#v")
         assets_nav = frame.locator('.fg:visible button[data-a="go"][data-v="assets"]')
         market_nav = frame.locator('.fg:visible button[data-a="go"][data-v="market"]')

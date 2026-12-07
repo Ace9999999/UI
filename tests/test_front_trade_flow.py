@@ -1,6 +1,6 @@
 """前台交易页买入/卖出回归测试。
 
-适配对象：仓库内的 client/index.html
+适配对象：public/client/demo.html
 当前页面是外层 HTML + 同源 iframe.srcdoc，不使用 React/Vue 路由。
 
 运行：
@@ -25,8 +25,7 @@ from playwright.sync_api import Page, FrameLocator, expect
 
 
 BASE_URL = os.getenv("FRONT_BASE_URL", "http://127.0.0.1:8000")
-# 远程最新仓库已将前台入口整理到 client/index.html；可用 FRONT_FILE 覆盖。
-FILE_NAME = os.getenv("FRONT_FILE", "client/index.html")
+FILE_NAME = os.getenv("FRONT_FILE", "client/demo.html")
 
 
 @pytest.fixture
@@ -305,8 +304,9 @@ def test_trade_flow_has_no_runtime_errors_or_order_api_request(page: Page, trade
 
 def go_to_tab(frame: FrameLocator, name: str):
     """通过 iframe 内的共享导航切换到委托、持仓或资金页。"""
-    frame.get_by_text(name, exact=True).first.click()
-    expect(frame.locator("body")).to_contain_text(name)
+    navigation = frame.get_by_role("complementary")
+    navigation.get_by_role("button", name=name, exact=True).click()
+    expect(frame.locator("#demo-ledger-panel h2")).to_contain_text(name)
 
 
 def demo_state(page: Page):

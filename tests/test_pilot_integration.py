@@ -10,6 +10,7 @@ from playwright.sync_api import expect
 
 
 API = 'http://127.0.0.1:47327/api/pilot'
+OPS = 'http://127.0.0.1:47327/api/ops'
 FRONT = 'http://127.0.0.1:8081'
 SESSION_KEY = 'trading.pilot.session.v1'
 INVITE = os.getenv('PILOT_TEST_INVITE')
@@ -38,8 +39,7 @@ def register_account(page, width):
     login = f'pilot-ui-{uuid4().hex[:12]}@example.test'
     password = f'Local-Pilot-{uuid4().hex}'
     assert page.goto(FRONT + '/').status == 200
-    page.get_by_role('link', name='本地 API 联调').click()
-    page.get_by_role('link', name='登录或注册').click()
+    page.get_by_role('link', name='打开登录页').click()
     expect(page.get_by_role('button', name='登录', exact=True)).to_be_enabled()
     expect(page.get_by_label('邮箱或登录 ID')).to_be_editable()
     expect(page.get_by_label('密码', exact=True)).to_be_editable()
@@ -71,7 +71,7 @@ def register_and_login(page, width):
         with page.expect_response(lambda r: r.url == API + '/login') as sign_in:
             page.get_by_role('button', name='登录', exact=True).click()
     assert sign_in.value.status == 200
-    expect(page).to_have_url(FRONT + '/client/pilot.html')
+    expect(page).to_have_url(FRONT + '/client/')
     expect(page.locator('#pilot-profile')).to_contain_text(login)
     assert result.value.status == 200
     assert result.value.request.all_headers()['authorization'].startswith('Bearer ')
@@ -101,7 +101,7 @@ def test_local_login_errors_token_logout_and_expiry(browser, width):
         login_field.fill(login)
         password_field.fill('wrong')
         no_overflow(page, width)
-        with page.expect_response(lambda r: r.url == API + '/login') as denied:
+        with page.expect_response(lambda r: r.url.endswith('/api/ops/login')) as denied:
             submit.click()
         assert denied.value.status == 401
         expect(page.get_by_role('alert')).to_have_text(denied.value.json()['detail'])
@@ -123,8 +123,12 @@ def test_local_login_errors_token_logout_and_expiry(browser, width):
         with page.expect_response(lambda r: r.url == API + '/login') as signed_in:
             submit.click()
         assert signed_in.value.status == 200
-        expect(page).to_have_url(FRONT + '/client/pilot.html')
+        expect(page).to_have_url(FRONT + '/client/')
         expect(page.locator('#pilot-workspace')).to_be_visible()
+        if width == 1440:
+            page.goto(FRONT + '/admin/', wait_until='commit')
+            expect(page).to_have_url(FRONT + '/client/')
+            expect(page.locator('#pilot-workspace')).to_be_visible()
         expect(page.locator('#pilot-chart')).to_be_visible()
         expect(page.locator('#pilot-funding')).to_contain_text('暂无资金流水')
         expect(page.locator('#pilot-order-list')).to_contain_text('暂无订单')
@@ -396,3 +400,89 @@ def test_pilot_restores_only_a_confirmed_session_and_revokes_it_on_logout(browse
         expect(page.locator('#pilot-workspace')).to_be_hidden()
         expect(page.get_by_role('link', name='登录或注册')).to_be_visible()
         assert context.request.get(me, headers={'Authorization': credentials}).status == 401
+
+
+@pytest.mark.parametrize(('width', 'role'), [(1440, 'admin'), (390, 'operator')])
+def test_unified_login_enters_real_local_operations_workspace(browser, width, role):
+    prefix = f'PILOT_TEST_{role.upper()}'
+    login, password = os.getenv(prefix + '_LOGIN'), os.getenv(prefix + '_PASSWORD')
+    if not login or not password:
+        pytest.skip(f'Isolated {role} fixture credentials are required')
+    with browser.new_context(viewport={'width': width, 'height': 900}, is_mobile=width == 390,
+                             has_touch=width == 390, service_workers='block', reduced_motion='reduce') as context:
+        context.route('**/*', allow_local)
+        page = context.new_page()
+        page.goto(FRONT + '/admin/', wait_until='commit')
+        expect(page).to_have_url(FRONT + '/login/')
+        page.get_by_label('邮箱或登录 ID').fill(login)
+        page.get_by_label('密码', exact=True).fill(password)
+        with page.expect_response(lambda r: r.url == OPS + '/login') as authenticated:
+            page.get_by_role('button', name='登录', exact=True).click()
+        assert authenticated.value.status == 200 and authenticated.value.json()['role'] == role
+        expect(page).to_have_url(FRONT + '/admin/')
+        expect(page.get_by_role('heading', name='总账户与运营')).to_be_visible()
+        expect(page.locator('#workspace-status')).to_contain_text('总账户' if role == 'admin' else '运营账号')
+        expect(page.get_by_role('heading', name='最近订单')).to_be_visible()
+        page.get_by_role('button', name='客户', exact=True).click()
+        page.get_by_label('搜索账户').fill('nonexistent-local-user')
+        expect(page.get_by_text('没有匹配的账户')).to_be_visible()
+        no_overflow(page, width)
+        page.get_by_role('button', name='总览', exact=True).click()
+        record_screenshot(page, f'investment-admin-{width}')
+        page.goto(FRONT + '/sub-account/', wait_until='commit')
+        expect(page).to_have_url(FRONT + '/admin/')
+        expect(page.locator('#workspace-data')).to_be_visible()
+        token = page.evaluate('key => sessionStorage.getItem(key)', SESSION_KEY)
+        assert context.request.get(API + '/me', headers={'Authorization': f'Bearer {token}'}).status == 401
+        with page.expect_response(lambda r: r.url == OPS + '/logout') as logged_out:
+            page.get_by_role('button', name='退出登录').click()
+        assert logged_out.value.status == 200
+        expect(page).to_have_url(FRONT + '/login/')
+        assert page.evaluate('key => sessionStorage.getItem(key)', SESSION_KEY) is None
+
+
+@pytest.mark.parametrize('width', [1440, 390])
+def test_scoped_sub_account_contract_and_wrong_route(browser, width):
+    with browser.new_context(viewport={'width': width, 'height': 900}, is_mobile=width == 390,
+                             has_touch=width == 390, service_workers='block', reduced_motion='reduce') as context:
+        context.route('**/*', allow_local)
+        page = context.new_page()
+        calls = []
+
+        def response_for_contract(route):
+            path = urlsplit(route.request.url).path.removeprefix('/api/ops')
+            calls.append(path)
+            if path == '/login':
+                route.fulfill(json={'token': 'controlled-sub-session', 'role': 'sub_account'})
+            elif route.request.headers.get('authorization') != 'Bearer controlled-sub-session':
+                route.fulfill(status=401, json={'detail': 'invalid_session'})
+            elif path == '/sub-account/me':
+                route.fulfill(json={'id': 5, 'login': 'scoped@example.test', 'role': 'sub_account'})
+            elif path == '/sub-account/dashboard':
+                route.fulfill(json={'accounts': [{'login': 'assigned@example.test', 'region': 'RO'}],
+                                    'orders': {'today': 1, 'pending': 1, 'total': 1, 'recent': [
+                                        {'market': 'RO', 'symbol': 'TLV', 'side': 'buy', 'quantity': 1, 'status': 'pending'},
+                                    ]}})
+            else:
+                route.fulfill(status=403, json={'detail': 'scope_not_granted'})
+
+        page.route(API + '/login', lambda route: route.fulfill(status=401, json={'detail': 'bad_login'}))
+        page.route(OPS + '/**', response_for_contract)
+        page.goto(FRONT + '/login/')
+        page.get_by_label('邮箱或登录 ID').fill(f'scoped-{width}@example.test')
+        page.get_by_label('密码', exact=True).fill('Isolated-sub-test-only-2026')
+        page.get_by_role('button', name='登录', exact=True).click()
+        expect(page).to_have_url(FRONT + '/sub-account/')
+        expect(page.get_by_role('region', name='已分配账户').get_by_text('assigned@example.test', exact=True)).to_be_visible()
+        expect(page.get_by_role('region', name='最近订单').get_by_text('RO · TLV', exact=True)).to_be_visible()
+        no_overflow(page, width)
+        record_screenshot(page, f'investment-sub-account-{width}')
+        page.goto(FRONT + '/admin/', wait_until='commit')
+        expect(page).to_have_url(FRONT + '/sub-account/')
+        expect(page.get_by_role('heading', name='子账户工作台')).to_be_visible()
+        assert '/dashboard' not in calls and '/customers' not in calls
+
+        page.route(OPS + '/sub-account/dashboard', lambda route: route.fulfill(status=403, json={'detail': 'scope_not_granted'}))
+        page.reload()
+        expect(page.get_by_role('alert')).to_have_text('scope_not_granted')
+        expect(page.locator('#workspace-data')).to_be_hidden()
