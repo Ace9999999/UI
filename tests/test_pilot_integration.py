@@ -109,8 +109,16 @@ def test_pilot_register_trade_cancel_and_funding(browser, width, market, symbol,
         assert {group['code'] for group in groups} == {'US', 'MX', 'RO'}
         quote = next(asset for group in groups if group['code'] == market
                      for asset in group['assets'] if asset['symbol'] == symbol)
-        page.get_by_label('市场').select_option(market)
-        page.get_by_label('标的').select_option(symbol)
+        page.locator('#pilot-market').select_option(market)
+        page.get_by_text('行情列表', exact=True).click()
+        market_rows = page.locator('#pilot-market-list button')
+        group = next(item for item in groups if item['code'] == market)
+        expect(market_rows).to_have_count(len(group['assets']))
+        selected = page.locator(f'#pilot-market-list button[data-symbol="{symbol}"]')
+        expect(selected).to_contain_text(currency)
+        selected.click()
+        expect(selected).to_have_attribute('aria-pressed', 'true')
+        expect(page.get_by_label('标的')).to_have_value(symbol)
         with page.expect_response(lambda r: r.url == API + f'/chart/{market}/{symbol}?interval=1D') as chart_result:
             page.get_by_label('周期').select_option('1D')
         candles = chart_result.value.json()
@@ -173,6 +181,17 @@ def test_pilot_register_trade_cancel_and_funding(browser, width, market, symbol,
         account_tab.click()
         expect(wallet).to_have_attribute('data-available', str(cash_after_sell))
         expect(position).to_have_attribute('data-quantity', '2')
+        with page.expect_response(lambda response: response.url == API + '/portfolio?route=local') as portfolio:
+            page.get_by_role('button', name='刷新持仓和资金').click()
+        assert portfolio.value.status == 200
+        snapshot = portfolio.value.json()
+        expect(page.locator('#pilot-equity')).to_have_attribute('data-amount', str(snapshot['equity']))
+        expect(page.locator('#pilot-pnl')).to_have_attribute('data-currency', snapshot['display_currency'])
+        expect(page.locator('#pilot-pnl')).to_have_attribute('data-amount', str(snapshot['pnl']))
+        holding = next(item for item in snapshot['positions'] if item['market'] == market and item['symbol'] == symbol)
+        assert holding['pnl'] != 0
+        expect(position.locator('[data-amount]')).to_have_attribute('data-amount', str(holding['pnl']))
+        expect(position.locator('[data-amount]')).to_have_attribute('data-currency', currency)
         ledger = page.locator('#pilot-funding')
         expect(ledger.locator(f'[data-reference="{bought["id"]}"][data-event="fill"]')).to_have_attribute('data-cash-delta', str(-3 * quote['ask']))
         expect(ledger.locator(f'[data-reference="{sold["id"]}"][data-event="sell"]')).to_have_attribute('data-cash-delta', str(quote['bid']))
@@ -209,7 +228,7 @@ def test_pilot_retries_same_order_uuid_after_lost_response_and_keeps_offline_sep
                 route.fulfill(response=response)
 
         page.route(API + '/orders', lose_first_response)
-        page.get_by_label('市场').select_option('US')
+        page.locator('#pilot-market').select_option('US')
         page.get_by_label('标的').select_option('AAPL')
         preview(page, 'buy', 2)
         page.get_by_role('button', name='提交委托').click()
@@ -238,3 +257,62 @@ def test_pilot_retries_same_order_uuid_after_lost_response_and_keeps_offline_sep
         page.get_by_role('link', name='离线演示').click()
         expect(page.locator('iframe#v')).to_be_visible()
         assert page.evaluate("() => typeof window.__tradeApi") == 'undefined'
+
+
+def test_pilot_keeps_reference_chart_separate_and_surfaces_account_outage(browser):
+    with browser.new_context(viewport={'width': 390, 'height': 900}, is_mobile=True, has_touch=True) as context:
+        context.route('**/*', allow_local)
+        page = context.new_page()
+        register_and_login(page, 390)
+        expect(page.locator('#pilot-chart')).to_be_visible()
+        widget_loader = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js'
+        expect(page.locator(f'#pilot-reference-chart script[src="{widget_loader}"]')).to_have_count(0)
+        with page.expect_request(widget_loader):
+            page.get_by_text('TradingView 参考图', exact=True).click()
+        expect(page.locator('#pilot-reference-chart')).to_contain_text('TradingView 免费图表加载失败')
+        expect(page.locator('#pilot-chart')).to_be_visible()
+        no_overflow(page, 390)
+
+        page.get_by_role('button', name='持仓与资金').click()
+        expect(page.locator('#pilot-equity')).not_to_have_text('—')
+        page.route(API + '/portfolio?*', lambda route: route.abort('connectionrefused'))
+        page.route(API + '/funding/transactions', lambda route: route.abort('connectionrefused'))
+        page.get_by_role('button', name='刷新持仓和资金').click()
+        expect(page.locator('#pilot-account-status')).to_contain_text('本地模拟 API 无法连接')
+        expect(page.locator('#pilot-funding')).to_contain_text('当前资金流水不可用')
+        expect(page.locator('#pilot-wallets')).to_contain_text('当前余额不可用')
+        expect(page.locator('#pilot-equity')).to_have_text('—')
+        expect(page.locator('#pilot-pnl')).to_have_text('—')
+
+
+def test_pilot_restores_only_a_confirmed_session_and_revokes_it_on_logout(browser):
+    with browser.new_context(viewport={'width': 1440, 'height': 900}, service_workers='block') as context:
+        context.route('**/*', allow_local)
+        page = context.new_page()
+        register_and_login(page, 1440)
+        me = API + '/me'
+        login = FRONT + '/login/?mode=pilot'
+
+        def disconnect(route):
+            route.abort('connectionrefused')
+
+        page.route(me, disconnect)
+        page.goto(login)
+        expect(page.locator('#auth-feedback')).to_contain_text('会话恢复失败')
+        expect(page.locator('#auth-session')).to_be_hidden()
+        expect(page.get_by_role('button', name='登录', exact=True)).to_be_enabled()
+        page.unroute(me, disconnect)
+
+        with page.expect_response(lambda res: res.url == me and res.request.method == 'GET') as current:
+            page.reload()
+        assert current.value.status == 200
+        credentials = current.value.request.all_headers()['authorization']
+        expect(page.locator('#auth-session')).to_be_visible()
+        expect(page.locator('#auth-feedback')).to_contain_text('登录状态已恢复')
+        page.get_by_role('button', name='打开前台').click()
+        with page.expect_response(lambda res: res.url == API + '/logout') as logout:
+            page.get_by_role('button', name='退出登录').click()
+        assert logout.value.status == 200
+        expect(page.locator('#pilot-workspace')).to_be_hidden()
+        expect(page.get_by_role('link', name='登录或注册')).to_be_visible()
+        assert context.request.get(me, headers={'Authorization': credentials}).status == 401
