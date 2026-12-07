@@ -1,1 +1,1 @@
-{"routes":[{"path":"/","title":"Trading UI 前台交易系统"},{"path":"/login/index.html","title":"登录页"},{"path":"/client/index.html","title":"客户端交易前台"}]}
+{"routes":[{"path":"/","title":"投资系统入口"},{"path":"/login/","title":"统一登录"},{"path":"/client/","title":"客户交易前台"},{"path":"/sub-account/","title":"子账户后台"},{"path":"/admin/","title":"总账户与运营后台"},{"path":"/client/demo.html","title":"离线模拟交易"}]}

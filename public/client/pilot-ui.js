@@ -92,7 +92,7 @@
         get('profile').textContent = '本地 API 联调';
         message(get('status'), error.message, true);
         syncTicket();
-        if (expired) window.location.replace('../login/?reason=expired');
+        if (expired) api.toLogin('expired');
       }
       throw error;
     }
@@ -455,13 +455,10 @@
   }
 
   async function initialize() {
-    if (!api) return message(get('status'), '请从 http://127.0.0.1:8081/ 打开本地联调。');
-    if (!api.token()) {
-      login.hidden = false;
-      return message(get('status'), '请登录或注册本地测试账户。');
-    }
+    if (!api) { window.location.replace('./demo.html'); return; }
     try {
-      profile = await request('/me');
+      profile = await api.enter('/client/');
+      if (!profile) return;
       logout.hidden = false;
       get('profile').textContent = `${profile.login} · 本地测试账户`;
       get('workspace').hidden = false;

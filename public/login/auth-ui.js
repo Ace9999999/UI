@@ -121,7 +121,7 @@
   modeToggle.append(arrow);
 
   function readSession() {
-    if (pilot) return pilot.token() ? { accessToken: pilot.token() } : null;
+    if (pilot) return pilot.token() ? { accessToken: pilot.token(), role: pilot.role() } : null;
     try {
       const value = sessionStorage.getItem(STORAGE_KEY);
       return value ? JSON.parse(value) : null;
@@ -132,7 +132,7 @@
     session = value;
     if (pilot) {
       pilotProfile = null;
-      pilot.setToken(value?.accessToken);
+      pilot.setToken(value?.accessToken, value?.role);
     } else if (value) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(value));
     else sessionStorage.removeItem(STORAGE_KEY);
     scheduleRefresh();
@@ -190,7 +190,7 @@
 
   async function loadProfile() {
     try {
-      const profile = await send(pilot ? '/me' : '/users/me');
+      const profile = pilot ? await pilot.verifySession() : await send('/users/me');
       if (pilot) pilotProfile = profile;
       renderSession(profile);
       return profile;
@@ -228,7 +228,8 @@
     const data = profile || pilotProfile || session.user || {};
     const profileNode = sessionPanel.querySelector('[data-profile]');
     const name = data.loginId || data.login;
-    profileNode.textContent = name ? `${name} · ${data.status || '已认证'}` : `用户 ${data.id || '(资料加载中)'}`;
+    profileNode.textContent = name ? `${name} · ${data.status || '已认证'}` :
+      ({ admin: '总账户', operator: '运营账号', sub_account: '子账户' })[data.role] || `用户 ${data.id || '(资料加载中)'}`;
     const expiryNode = sessionPanel.querySelector('[data-expiry]');
     expiryNode.textContent = pilot ? '当前标签页已连接本地模拟账户。' :
       `Access Token 有效期：${session.expiresInSeconds || '未知'} 秒；刷新 Token 不会在页面显示。`;
@@ -272,18 +273,18 @@
     try {
       const action = registering ? '/register' : '/login';
       const body = pilot ? { login: loginId, password, ...(registering ? { invite } : {}) } : { loginId, password };
-      const result = await send(pilot ? action : `/auth${action}`, {
-        method: 'POST', auth: false, body
-      });
+      const result = pilot && !registering ? await pilot.signIn(body) :
+        await send(pilot ? action : `/auth${action}`, { method: 'POST', auth: false, body });
       if (pilot && (typeof result.token !== 'string' || !result.token)) throw new Error('本地 API 未返回登录 Token。');
-      saveSession(pilot ? { accessToken: result.token } : result);
+      if (pilot && !pilot.destination(result.role)) throw new Error('后端返回了未配置的账户角色。');
+      saveSession(pilot ? { accessToken: result.token, role: result.role } : result);
       passwordInput.value = '';
       confirmInput.value = '';
       inviteInput.value = '';
       setMessage('正在核对会话……');
       try {
-        await loadProfile();
-        if (pilot && !registering) window.location.assign('../client/pilot.html');
+        const profile = await loadProfile();
+        if (pilot && !registering) window.location.assign(pilot.destination(profile.role));
         else setMessage(pilot ? '认证成功，已连接本地模拟 API。' : '认证成功，已连接真实后端。');
       } catch (error) { setMessage(`会话未确认：${error.message}`, true); }
     } catch (error) {
@@ -298,12 +299,16 @@
     finally { button.disabled = false; }
   });
   sessionPanel.querySelector('[data-client]').addEventListener('click', () => {
-    window.location.href = pilot ? '../client/pilot.html' : '../client/index.html';
+    window.location.href = pilot ? pilot.destination(pilotProfile.role) : '/client/demo.html';
   });
   sessionPanel.querySelector('[data-logout]').addEventListener('click', async event => {
     const button = event.currentTarget; button.disabled = true;
     let failure;
-    try { if (session?.accessToken) await send(pilot ? '/logout' : '/auth/logout', { method: 'POST' }); }
+    try {
+      if (pilot && session?.accessToken) {
+        await pilot.request('/logout', { method: 'POST', operations: pilot.role() !== 'tester' });
+      } else if (session?.accessToken) await send('/auth/logout', { method: 'POST' });
+    }
     catch (error) { failure = error; }
     finally {
       saveSession(null);

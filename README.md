@@ -33,7 +33,17 @@ Java 后端位于 `backend/`。当前登录与权限 API 说明见 [`backend/doc
 python tests/serve_pilot_integration.py --backend-git <本地后端仓库路径>
 ```
 
-打开 `http://127.0.0.1:8081/`，选择「本地 API 联调」。本地测试邀请码为 `local-pilot-fixture`。后端在 `127.0.0.1:47327` 使用隔离 SQLite，把交易时间固定在三个市场都开盘的模拟演练时段。行情使用模拟回放，所有委托使用 `local` 路由。原交易页可通过「离线演示」打开。
+打开 `http://127.0.0.1:8081/`，从统一登录入口进入工作台。本地测试邀请码为 `local-pilot-fixture`。后端在 `127.0.0.1:47327` 使用隔离 SQLite，把交易时间固定在三个市场都开盘的模拟演练时段。行情使用模拟回放，所有委托使用 `local` 路由。原交易页可从 `/client/demo.html` 打开。
+
+| 路由 | 本地角色与内容 |
+| --- | --- |
+| `/login/` | 动态登录与客户注册 |
+| `/client/` | `tester`，行情、委托、持仓和资金 |
+| `/sub-account/` | `sub_account`，仅展示专用接口授权的账户和订单 |
+| `/admin/` | `admin` 或 `operator`，客户与订单总览 |
+| `/client/demo.html` | 离线模拟交易 |
+
+统一登录沿用独立的客户和运营 API 会话。运营浏览器测试需要启动前设置 `PILOT_TEST_ADMIN_LOGIN`、`PILOT_TEST_ADMIN_PASSWORD`、`PILOT_TEST_OPERATOR_LOGIN`、`PILOT_TEST_OPERATOR_PASSWORD`，并在同一环境运行测试。使用专为隔离测试生成的账号。当前后端未提供子账户身份和数据接口，子账户页面通过 `/api/ops/sub-account/me` 和 `/api/ops/sub-account/dashboard` 的浏览器测试契约验证。
 
 使用同一个服务运行浏览器联调测试。测试只允许向该本机前端和模拟后端发请求。
 

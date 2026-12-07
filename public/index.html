@@ -3,35 +3,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Trading UI · 前台交易系统</title>
-  <meta name="description" content="股票交易前台演示系统：登录、模拟下单、持仓资金与 TradingView 免费行情图表。">
+  <title>Trading UI · 投资系统</title>
+  <meta name="description" content="投资系统统一入口，提供客户交易、子账户和运营工作台。">
   <style>
     :root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:#090b0f;color:#eef2f7}
     *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(900px 540px at 80% -10%,#20334d 0%,#10151d 48%,#090b0f 100%)}
     main{width:min(1120px,calc(100% - 36px));margin:0 auto;padding:72px 0 48px}.eyebrow{color:#6ee7d2;letter-spacing:.14em;text-transform:uppercase;font-size:12px;font-weight:700}
     h1{max-width:760px;margin:18px 0 14px;font-size:clamp(40px,7vw,76px);line-height:.98;letter-spacing:-.06em}.lead{max-width:680px;color:#aeb9c8;font-size:18px;line-height:1.7}
     .actions{display:flex;flex-wrap:wrap;gap:12px;margin:32px 0 64px}.button{display:inline-flex;align-items:center;justify-content:center;border-radius:999px;padding:13px 20px;text-decoration:none;color:#08100f;background:#6ee7d2;font-weight:750}.button.secondary{color:#e7edf5;background:#1b2430;border:1px solid #344256}.button[hidden]{display:none}
-    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.card{padding:22px;border:1px solid #273343;border-radius:18px;background:rgba(17,23,32,.78);box-shadow:0 18px 50px rgba(0,0,0,.18)}.card h2{font-size:16px;margin:0 0 10px}.card p{color:#9eabbc;line-height:1.65;margin:0}.tag{display:inline-block;margin-bottom:18px;padding:5px 9px;border-radius:999px;background:#182f31;color:#6ee7d2;font-size:11px}
+    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.card{padding:22px;border:1px solid #273343;border-radius:18px;background:rgba(17,23,32,.78);box-shadow:0 18px 50px rgba(0,0,0,.18)}.card h2{font-size:16px;margin:0 0 10px}.card p{color:#9eabbc;line-height:1.65;margin:0}
     footer{margin-top:56px;color:#778599;font-size:13px;line-height:1.7}footer strong{color:#b7c2d0}@media(max-width:720px){main{padding-top:44px}.grid{grid-template-columns:1fr}.lead{font-size:16px}.actions{margin-bottom:42px}}
   </style>
 </head>
 <body>
   <main>
-    <div class="eyebrow">Trading UI / Demo Console</div>
-    <h1>把交易流程，先在可验证的界面里跑通。</h1>
-    <p class="lead">这是一个面向前台交易流程的可点击演示系统，提供登录入口、本地模拟买入卖出、订单生命周期、持仓资金展示，以及 TradingView 免费行情图表。</p>
+    <div class="eyebrow">Trading UI</div>
+    <h1>投资系统</h1>
+    <p class="lead">从统一登录页进入客户交易、子账户或运营工作台。</p>
     <div class="actions">
-      <a class="button" href="client/index.html">进入交易前台</a>
-      <a class="button secondary" href="login/index.html">打开登录页</a>
-      <a class="button secondary" href="client/pilot.html" data-pilot-entry hidden>本地 API 联调</a>
+      <a class="button" href="/login/">打开登录页</a>
+      <a class="button secondary" href="/client/demo.html">离线演示</a>
     </div>
     <section class="grid" aria-label="功能概览">
-      <article class="card"><span class="tag">LOCAL DEMO</span><h2>模拟交易</h2><p>买入和卖出方向互斥，支持市价、限价、止损选择，订单与资金状态保存在浏览器本地。</p></article>
-      <article class="card"><span class="tag">MARKET VIEW</span><h2>免费行情</h2><p>默认展示 NASDAQ:AAPL，并加载 SMA、EMA、RSI、MACD、布林带、Stochastic、Volume 与 Ichimoku Cloud。</p></article>
-      <article class="card"><span class="tag">RESPONSIVE</span><h2>移动端适配</h2><p>已覆盖 390px 视口，图表容器不会制造横向滚动，适合先验收前台交互和布局。</p></article>
+      <article class="card"><h2>客户交易</h2><p>查看行情、订单、持仓和资金，体验本地模拟买卖。</p></article>
+      <article class="card"><h2>子账户</h2><p>查看后端分配的账户及授权范围内的记录。</p></article>
+      <article class="card"><h2>总账户与运营</h2><p>查看客户、模拟委托和运营概况。</p></article>
     </section>
-    <footer><strong>上线边界：</strong>当前版本是前端原型与本地模拟交易，不连接真实券商账户、生产撮合或付费行情 API。登录页的后端 API 需要后续配置可用的服务地址。</footer>
+    <footer>本地模拟环境使用测试账号与虚拟资金。公网暂未开放认证。</footer>
   </main>
-  <script src="./pilot-preview.js"></script>
 </body>
 </html>
