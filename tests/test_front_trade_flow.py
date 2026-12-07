@@ -227,6 +227,58 @@ def test_sell_submission_creates_sell_order(trade_frame: FrameLocator):
     assert orders[0]["status"] == "pending"
 
 
+@pytest.mark.parametrize("invalid_price", ["-131.50", "$0"])
+def test_limit_order_rejects_nonpositive_price(page, trade_frame, invalid_price):
+    button(trade_frame, "限价").click()
+    quantity, price = trade_inputs(trade_frame)
+    before = demo_state(page)
+    quantity.fill("10")
+    price.fill(invalid_price)
+    button(trade_frame, "确认买入").click()
+    expect(feedback_locator(trade_frame)).to_contain_text("请输入大于 0 的价格")
+    assert demo_state(page) == before
+
+
+def test_fast_repeat_confirmation_reserves_cash_only_once(page, trade_frame):
+    quantity, _ = trade_inputs(trade_frame)
+    quantity.fill("10")
+    before = demo_state(page)
+    submit = button(trade_frame, "确认买入")
+    submit.dblclick()
+    expect(feedback_locator(trade_frame)).to_contain_text("演示订单已创建")
+    state = demo_state(page)
+    assert len(state["orders"]) == 1
+    assert state["cash"]["frozen"] == state["orders"][0]["reserved"]
+    assert state["cash"]["available"] + state["cash"]["frozen"] == before["cash"]["available"]
+    expect(submit).to_be_enabled(timeout=2000)
+
+
+def test_demo_does_not_expose_order_api_with_old_preview_settings(page, trade_frame):
+    page.evaluate("""() => {
+        localStorage.setItem('ui.trade.apiBase', 'https://trading.invalid');
+        localStorage.setItem('ui.trade.accessToken', 'fixture');
+        localStorage.setItem('ui.trade.accountId', 'fixture');
+    }""")
+    writes = []
+
+    def block_writes(route):
+        if route.request.method not in {"GET", "HEAD", "OPTIONS"}:
+            writes.append(route.request.method)
+            route.abort()
+        else:
+            route.continue_()
+
+    page.route("**/*", block_writes)
+    page.reload(wait_until="domcontentloaded")
+    frame = page.frame_locator("#v")
+    frame.get_by_role("complementary").get_by_role("button", name="交易", exact=True).click()
+    button(frame, "确认买入").click()
+    expect(feedback_locator(frame)).to_contain_text("演示订单已创建")
+    assert demo_state(page)["orders"][0]["side"] == "buy"
+    assert page.evaluate("() => typeof window.__tradeApi") == "undefined"
+    assert not writes
+
+
 def test_trade_flow_has_no_runtime_errors_or_order_api_request(page: Page, trade_frame):
     """本地原型交易流程不应有 JS 错误，也不应误发真实订单 API。"""
     page_errors = []
@@ -392,6 +444,8 @@ def test_tradingview_free_chart_is_embedded_without_order_api(page: Page, trade_
     expect(page.locator("#tv-free-chart")).to_have_count(1)
     widget = page.locator('#tv-free-chart iframe[title*="TradingView widget"]')
     expect(widget).to_be_visible(timeout=15000)
+    assert widget.evaluate("node => Boolean(node.closest('.tradingview-widget-container'))")
+    assert widget.bounding_box()["height"] >= 360
     # TradingView replaces its loader script with the configured chart iframe.
     config = json.loads(unquote(urlsplit(widget.get_attribute("src")).fragment))
     assert config["symbol"] == "NASDAQ:AAPL"
@@ -430,4 +484,9 @@ def test_tradingview_chart_is_responsive_on_mobile(page: Page, trade_frame: Fram
     assert box is not None
     assert box["width"] <= 390
     assert box["x"] >= 0
+    widget = chart.locator('iframe[title*="TradingView widget"]')
+    expect(widget).to_be_visible(timeout=15_000)
+    widget_box = widget.bounding_box()
+    assert widget_box["width"] <= box["width"]
+    assert widget_box["height"] >= 360
     assert page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth + 1")

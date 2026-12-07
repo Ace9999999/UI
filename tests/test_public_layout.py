@@ -112,3 +112,68 @@ def test_mobile_simulation_updates_orders_cash_and_holdings(browser):
         assert holding() == starting_position
         assert number(cash) > after_buy
         assert not writes
+
+
+@pytest.mark.parametrize("use_touch", [False, True], ids=["mouse", "touch"])
+def test_mobile_duplicate_confirmation_and_cancellation_leave_cash_and_position_unchanged(browser, use_touch):
+    with browser.new_context(
+        viewport={"width": 390, "height": 900}, is_mobile=True, has_touch=True, service_workers="block"
+    ) as context:
+        page = context.new_page()
+        writes = []
+
+        def block_writes(route):
+            if route.request.method not in {"GET", "HEAD", "OPTIONS"}:
+                writes.append(route.request.method)
+                route.abort()
+            else:
+                route.continue_()
+
+        context.route("**/*", block_writes)
+        assert page.goto(BASE_URL + "/client/").status == 200
+        frame = page.frame_locator("#v")
+        assets_nav = frame.locator('.fg:visible button[data-a="go"][data-v="assets"]')
+        market_nav = frame.locator('.fg:visible button[data-a="go"][data-v="market"]')
+        orders_nav = frame.locator('.fg:visible button[data-a="go"][data-v="orders"]')
+        cash = frame.locator("#f-assets .grid3 .v").nth(1)
+        holding = frame.locator('#f-assets .rw[data-a="sym"][data-v="NVDA"]')
+        orders = frame.locator("#f-orders .od")
+
+        assets_nav.click()
+        starting_cash = cash.inner_text()
+        starting_position = re.search(r"[\d,]+ 股 · 成本 [\d,.]+", holding.inner_text()).group()
+        orders_nav.click()
+        expect(orders.first).to_be_visible()
+        starting_orders = orders.count()
+
+        market_nav.click()
+        frame.locator('#f-market .rw[data-a="sym"][data-v="NVDA"]').click()
+        frame.locator('button[data-a="trade"][data-v="buy"]:visible').click()
+        frame.locator('button[data-a="otype"][data-v="limit"]:visible').click()
+        frame.locator("#in-q:visible").fill("2")
+        frame.locator("#in-p:visible").fill("125")
+        frame.locator('button[data-a="place"]:visible').click()
+        confirm = frame.get_by_role("button", name="确认买入", exact=True)
+        if use_touch:
+            confirm.scroll_into_view_if_needed()
+            bounds = confirm.bounding_box()
+            x = bounds["x"] + bounds["width"] / 2
+            y = bounds["y"] + bounds["height"] / 2
+            page.touchscreen.tap(x, y)
+            page.touchscreen.tap(x, y)
+        else:
+            confirm.dblclick()
+        expect(orders).to_have_count(starting_orders + 1)
+        expect(orders.first).to_contain_text("0 / 2 股")
+        expect(orders.first.locator(".stt")).to_have_text("待成交")
+        cancel = orders.first.locator('button[data-a="cancel"]')
+        expect(cancel).to_be_visible()
+        cancel.click()
+        frame.get_by_role("button", name="确认撤单", exact=True).click()
+        expect(orders.first.locator(".stt")).to_have_text("已撤销")
+        expect(cancel).to_have_count(0)
+
+        assets_nav.click()
+        expect(cash).to_have_text(starting_cash)
+        expect(holding).to_contain_text(starting_position, use_inner_text=True)
+        assert not writes
