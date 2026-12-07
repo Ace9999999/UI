@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Macro Pierce · 登录（纯黑主题）</title>
 <style>
   :root{
@@ -208,6 +209,20 @@
   @keyframes glowLang{0%,100%{box-shadow:0 8px 20px -10px rgba(231,196,119,.6),inset 0 1px 0 rgba(255,255,255,.5)}50%{box-shadow:0 8px 26px -6px rgba(231,196,119,.95),inset 0 1px 0 rgba(255,255,255,.5)}}
   body::before{animation:bgDrift 14s ease-in-out infinite}
   .stars{position:absolute;inset:0;z-index:0;pointer-events:none}
+  @media(max-width:700px){
+    html{height:auto;min-height:100%;overflow-y:auto;scrollbar-width:none}
+    body{width:auto;height:auto;min-height:100dvh}
+    header{height:auto;min-height:96px;padding:14px 16px;flex-wrap:wrap;gap:12px}
+    .langs{max-width:100%;flex-wrap:wrap}
+    .lang{padding:7px 9px}
+    main{height:auto;padding:14px 14px 24px;grid-template-columns:minmax(0,1fr);gap:14px}
+    .panel{order:-1;padding:30px 20px 22px}
+    .note{margin-top:20px}
+    .hero{padding:26px 20px}
+    .globe-wrap,.orbits{right:auto;left:0}
+    .features{margin:24px 0;gap:15px}
+    .m{grid-template-columns:29px 28px minmax(0,1fr) auto;gap:8px}
+  }
   @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -503,8 +518,9 @@ window.LANDMASK = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 <script>
 (function(){
   function fit(){
-    var s=Math.min(innerWidth/1440, innerHeight/810);
     var b=document.body;
+    if(matchMedia('(max-width:700px)').matches){b.style.transform='';return;}
+    var s=Math.min(innerWidth/1440, innerHeight/810);
     b.style.transform='translate('+((innerWidth-1440*s)/2)+'px,'+((innerHeight-810*s)/2)+'px) scale('+s+')';
   }
   fit(); addEventListener('resize',fit);

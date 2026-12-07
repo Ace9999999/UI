@@ -2,12 +2,15 @@
   'use strict';
 
   const params = new URLSearchParams(window.location.search);
-  const API_BASE = (params.get('apiBase') || window.UI_API_BASE || 'http://127.0.0.1:8080/api/v1').replace(/\/+$/, '');
+  const localPreview = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  const configuredApi = window.UI_API_BASE || '';
+  const API_BASE = (localPreview ? (params.get('apiBase') || configuredApi || 'http://127.0.0.1:8080/api/v1') : configuredApi).replace(/\/+$/, '');
+  const authUnavailable = '正式认证后端尚未接入，请勿输入真实账号或密码。';
   const STORAGE_KEY = 'trading.auth.session.v1';
   const panel = document.querySelector('.panel');
   if (!panel) return;
 
-  let session = readSession();
+  let session = API_BASE ? readSession() : null;
   let mode = 'login';
   let refreshTimer = null;
   let refreshInFlight = null;
@@ -89,8 +92,8 @@
     Array.from(note.childNodes).forEach(node => {
       if (node.nodeType === Node.TEXT_NODE) node.remove();
     });
-    note.append(document.createTextNode('本地联调环境；请勿使用真实密码。Token 仅临时保存在当前标签页会话中。'));
-    note.title = `API: ${API_BASE}`;
+    note.append(document.createTextNode(API_BASE ? 'Token 仅临时保存在当前标签页会话中。' : authUnavailable));
+    if (API_BASE) note.title = `API: ${API_BASE}`;
   }
   modeToggle.setAttribute('role', 'button');
   modeToggle.tabIndex = 0;
@@ -220,6 +223,7 @@
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
+    if (!API_BASE) return;
     const loginId = loginInput.value.trim();
     const password = passwordInput.value;
     if (!loginId || !password) return setMessage('请填写登录 ID 和密码。', true);
@@ -264,6 +268,11 @@
   });
 
   setMode('login');
+  if (!API_BASE) {
+    for (const control of [loginInput, passwordInput, confirmInput, submit]) control.disabled = true;
+    modeToggle.hidden = true;
+    setMessage('当前为页面预览，登录和注册暂不可用。');
+  }
   if (session?.accessToken && session?.refreshToken) {
     renderSession();
     setMessage('正在恢复当前标签页的登录状态……');
