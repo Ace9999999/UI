@@ -84,6 +84,7 @@
       return await api.request(path, options);
     } catch (error) {
       if (error.status === 401) {
+        const expired = Boolean(api.token());
         api.setToken(null);
         login.hidden = false;
         logout.hidden = true;
@@ -91,6 +92,7 @@
         get('profile').textContent = '本地 API 联调';
         message(get('status'), error.message, true);
         syncTicket();
+        if (expired) window.location.replace('../login/?reason=expired');
       }
       throw error;
     }

@@ -2,12 +2,13 @@
   'use strict';
 
   const params = new URLSearchParams(window.location.search);
-  const localPreview = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-  const configuredApi = window.UI_API_BASE || '';
-  const pilot = window.PilotPreview?.enabled ? window.PilotPreview : null;
-  const API_BASE = (pilot ? pilot.base :
-    localPreview ? (params.get('apiBase') || configuredApi || 'http://127.0.0.1:8080/api/v1') : configuredApi).replace(/\/+$/, '');
+  const isLocal = location.protocol === 'http:' && location.port === '8081' &&
+    ['127.0.0.1', 'localhost'].includes(location.hostname);
+  const legacy = isLocal && params.get('mode') === 'legacy';
+  const pilot = isLocal && !legacy ? window.PilotPreview : null;
+  const API_BASE = pilot?.base || (legacy ? 'http://127.0.0.1:8080/api/v1' : '');
   const authUnavailable = '正式认证后端尚未接入，请勿输入真实账号或密码。';
+  const expired = '登录已失效，请重新登录。';
   const STORAGE_KEY = 'trading.auth.session.v1';
   const panel = document.querySelector('.panel');
   if (!panel) return;
@@ -37,6 +38,7 @@
   form.append(loginField, passwordField);
   const submit = document.createElement('button');
   submit.type = 'submit';
+  submit.disabled = !API_BASE;
   submit.className = 'btn';
   submit.id = 'auth-submit';
   submitSource.replaceWith(submit);
@@ -44,7 +46,7 @@
 
   loginInput.id = 'auth-login-id';
   loginInput.type = 'text';
-  loginInput.removeAttribute('readonly');
+  loginInput.disabled = !API_BASE;
   loginInput.value = '';
   loginInput.placeholder = '邮箱或登录 ID';
   loginInput.autocomplete = 'username';
@@ -54,7 +56,7 @@
   loginField.querySelector('label').textContent = '邮箱或登录 ID';
 
   passwordInput.id = 'auth-password';
-  passwordInput.removeAttribute('readonly');
+  passwordInput.disabled = !API_BASE;
   passwordInput.value = '';
   passwordInput.placeholder = '至少 12 个字符';
   passwordInput.autocomplete = 'current-password';
@@ -164,7 +166,8 @@
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       mode: 'cors',
-      credentials: 'omit'
+      credentials: 'omit',
+      redirect: 'error'
     });
     if (response.status === 401 && auth && retry && session?.refreshToken) {
       await refreshTokens();
@@ -192,7 +195,10 @@
       renderSession(profile);
       return profile;
     } catch (error) {
-      if (pilot && error.status === 401) saveSession(null);
+      if (pilot && error.status === 401) {
+        saveSession(null);
+        throw new Error(`${expired} ${error.message}`, { cause: error });
+      }
       throw error;
     }
   }
@@ -230,6 +236,7 @@
 
   function setMode(next) {
     mode = next;
+    panel.dataset.authMode = next;
     const registering = mode === 'register';
     heading.textContent = registering ? '创建账户' : '登录';
     submit.textContent = registering ? '创建账户' : '登录';
@@ -249,34 +256,39 @@
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (!API_BASE) return;
+    if (!API_BASE || submit.disabled) return;
+    const registering = mode === 'register';
     const loginId = loginInput.value.trim();
     const password = passwordInput.value;
     if (!loginId || !password) return setMessage('请填写登录 ID 和密码。', true);
-    if (password.length < 12 || password.length > 128) return setMessage('密码长度必须为 12–128 个字符。', true);
-    if (new TextEncoder().encode(password).length > 72) return setMessage('密码的 UTF-8 编码不能超过 72 字节。', true);
-    if (mode === 'register' && password !== confirmInput.value) return setMessage('两次输入的密码不一致。', true);
+    if ((!pilot || registering) && (password.length < 12 || password.length > 128)) return setMessage('密码长度必须为 12–128 个字符。', true);
+    if ((!pilot || registering) && new TextEncoder().encode(password).length > 72) return setMessage('密码的 UTF-8 编码不能超过 72 字节。', true);
+    if (registering && password !== confirmInput.value) return setMessage('两次输入的密码不一致。', true);
     const invite = inviteInput.value.trim();
-    if (pilot && mode === 'register' && !invite) return setMessage('请填写邀请码。', true);
+    if (pilot && registering && !invite) return setMessage('请填写邀请码。', true);
     submit.disabled = true;
-    setMessage(mode === 'register' ? '正在创建账户……' : '正在登录……');
+    setMessage(registering ? '正在创建账户……' : '正在登录……');
+    modeToggle.hidden = true;
     try {
-      const action = mode === 'register' ? '/register' : '/login';
-      const body = pilot ? { login: loginId, password, ...(mode === 'register' ? { invite } : {}) } : { loginId, password };
+      const action = registering ? '/register' : '/login';
+      const body = pilot ? { login: loginId, password, ...(registering ? { invite } : {}) } : { loginId, password };
       const result = await send(pilot ? action : `/auth${action}`, {
         method: 'POST', auth: false, body
       });
-      if (pilot && !result.token) throw new Error('本地 API 未返回登录 Token。');
+      if (pilot && (typeof result.token !== 'string' || !result.token)) throw new Error('本地 API 未返回登录 Token。');
       saveSession(pilot ? { accessToken: result.token } : result);
       passwordInput.value = '';
       confirmInput.value = '';
       inviteInput.value = '';
-      setMessage(mode === 'register' ? '注册成功，正在读取账户资料。' : '登录成功，正在读取账户资料。');
-      try { await loadProfile(); setMessage(pilot ? '认证成功，已连接本地模拟 API。' : '认证成功，已连接真实后端。'); }
-      catch (error) { setMessage(`已取得 Token，但资料读取失败：${error.message}`, true); }
+      setMessage('正在核对会话……');
+      try {
+        await loadProfile();
+        if (pilot && !registering) window.location.assign('../client/pilot.html');
+        else setMessage(pilot ? '认证成功，已连接本地模拟 API。' : '认证成功，已连接真实后端。');
+      } catch (error) { setMessage(`会话未确认：${error.message}`, true); }
     } catch (error) {
       setMessage(error.message, true);
-    } finally { submit.disabled = false; }
+    } finally { submit.disabled = false; renderSession(); }
   });
 
   sessionPanel.querySelector('[data-refresh]').addEventListener('click', async event => {
@@ -303,11 +315,13 @@
   });
 
   setMode('login');
-  if (!API_BASE) {
+  if (API_BASE) renderSession();
+  else {
     for (const control of [loginInput, passwordInput, confirmInput, submit]) control.disabled = true;
     modeToggle.hidden = true;
     setMessage('当前为页面预览，登录和注册暂不可用。');
   }
+  if (pilot && params.get('reason') === 'expired') setMessage(expired, true);
   if (session?.accessToken && (pilot || session?.refreshToken)) {
     renderSession();
     setMessage('正在恢复当前标签页的登录状态……');

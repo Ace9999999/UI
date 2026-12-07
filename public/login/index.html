@@ -144,7 +144,8 @@
     pointer-events:none;border-radius:999px}
   .show{font-size:14px;color:#8f8f98;padding-left:10px;letter-spacing:.5px}
 
-  .btn{margin-top:34px;height:62px;border-radius:14px;background:var(--gold-grad);
+  .invite[hidden]{display:none}
+  .btn{margin-top:34px;width:100%;height:62px;border:0;border-radius:14px;background:var(--gold-grad);font-family:inherit;
     color:#171208;font-size:20px;font-weight:700;letter-spacing:3px;display:grid;place-items:center;
     box-shadow:0 16px 34px -16px rgba(231,196,119,.48),
       0 8px 24px -16px rgba(255,228,155,.42),
@@ -209,6 +210,14 @@
   @keyframes glowLang{0%,100%{box-shadow:0 8px 20px -10px rgba(231,196,119,.6),inset 0 1px 0 rgba(255,255,255,.5)}50%{box-shadow:0 8px 26px -6px rgba(231,196,119,.95),inset 0 1px 0 rgba(255,255,255,.5)}}
   body::before{animation:bgDrift 14s ease-in-out infinite}
   .stars{position:absolute;inset:0;z-index:0;pointer-events:none}
+  @media(min-width:701px){
+    .panel[data-auth-mode="register"]{padding-top:26px;padding-bottom:20px}
+    .panel[data-auth-mode="register"] .field{margin-top:12px}
+    .panel[data-auth-mode="register"] .field label{margin-bottom:6px}
+    .panel[data-auth-mode="register"] .inp{height:44px}
+    .panel[data-auth-mode="register"] .btn{margin-top:18px;height:48px}
+    .panel[data-auth-mode="register"] .sep,.panel[data-auth-mode="register"] .invite{margin-top:12px}
+  }
   @media(max-width:700px){
     html{height:auto;min-height:100%;overflow-y:auto;scrollbar-width:none}
     body{width:auto;height:auto;min-height:100dvh}
@@ -320,23 +329,23 @@
       <h2>登录</h2>
 
       <div class="field">
-        <label>邮箱或手机号</label>
-        <div class="inp"><input value="trader@macropierce.com" readonly></div>
+        <label for="auth-login-id">邮箱或登录 ID</label>
+        <div class="inp"><input id="auth-login-id" disabled></div>
       </div>
 
       <div class="field">
-        <label>密码</label>
+        <label for="auth-password">密码</label>
         <div class="inp focus">
-          <input type="password" value="••••••••••" readonly>
+          <input id="auth-password" type="password" disabled>
           <span class="show">显示</span>
         </div>
       </div>
 
-      <div class="btn">登录</div>
+      <button class="btn" type="button" disabled>登录</button>
 
       <div class="sep"></div>
 
-      <div class="invite">
+      <div class="invite" hidden>
         有邀请码？
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e7c477" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M5 12h13M13 6l6 6-6 6"/>
@@ -348,7 +357,7 @@
           <circle cx="12" cy="12" r="9"/><path d="M12 11v6" stroke-linecap="round"/>
           <circle cx="12" cy="7.6" r="1.1" fill="#8a8a92" stroke="none"/>
         </svg>
-        练习账户，订单不涉及真实资金。
+        正式认证后端尚未接入，请勿输入真实账号或密码。
       </div>
     </section>
   </main>

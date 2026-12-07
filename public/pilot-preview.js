@@ -25,10 +25,10 @@
     try {
       response = await fetch(`${base}${path}`, {
         method, headers, body: body === undefined ? undefined : JSON.stringify(body),
-        credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(8000),
+        credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
       });
     } catch (error) {
-      throw new Error('本地模拟 API 无法连接或响应超时。', { cause: error });
+      throw new Error('本地服务未启动，或本地模拟 API 无法连接或响应超时。', { cause: error });
     }
     const data = await response.json().catch(() => null);
     if (!response.ok || data === null) {
@@ -41,7 +41,6 @@
 
   window.PilotPreview = Object.freeze({
     base,
-    enabled: new URLSearchParams(location.search).get('mode') === 'pilot',
     token: () => sessionStorage.getItem(key),
     setToken(token) {
       if (token) sessionStorage.setItem(key, token);
