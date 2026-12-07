@@ -46,6 +46,13 @@
     })} ${currency}`;
   }
 
+  function describePnl(node, amount, currency) {
+    node.textContent = `${amount > 0 ? '+' : ''}${money(amount, currency)}`;
+    node.dataset.amount = amount ?? '';
+    node.dataset.currency = currency ?? '';
+    node.dataset.sign = amount > 0 ? 'profit' : amount < 0 ? 'loss' : '';
+  }
+
   function element(tag, text) {
     const node = document.createElement(tag);
     if (text !== undefined) node.textContent = text;
@@ -106,6 +113,7 @@
     retry.disabled = !api?.token() || orderBusy;
     market.disabled = !groups.length || orderBusy || marketLoading;
     symbol.disabled = !asset() || orderBusy || marketLoading;
+    for (const row of get('market-list').querySelectorAll('button')) row.disabled = symbol.disabled;
     get('market-refresh').disabled = orderBusy || marketLoading || !api?.token();
   }
 
@@ -122,12 +130,32 @@
       element('span', `买入参考价（Ask）${money(quote.ask, unit)}`),
       element('span', `卖出参考价（Bid）${money(quote.bid, unit)}`),
     ] : []));
+    for (const button of get('market-list').querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.symbol === symbol.value));
+    }
+  }
+
+  function showSymbol() {
+    discardDraft();
+    renderQuote();
+    loadChart();
   }
 
   function selectSymbols(preferred) {
     const assets = group()?.assets || [];
     symbol.replaceChildren(...assets.map(item => new Option(`${item.symbol} · ${item.name}`, item.symbol)));
     if (assets.some(item => item.symbol === preferred)) symbol.value = preferred;
+    const currency = group()?.currency;
+    replaceRecords(get('market-list'), assets.map(item => {
+      const row = action(`${item.symbol} · ${item.name}`, () => {
+        symbol.value = item.symbol;
+        showSymbol();
+      });
+      row.className = 'record quote-row';
+      row.dataset.symbol = item.symbol;
+      row.append(element('small', `最新 ${money(item.price, currency)} · 买入 ${money(item.ask, currency)} · 卖出 ${money(item.bid, currency)}`));
+      return row;
+    }), '当前行情不可用');
     renderQuote();
   }
 
@@ -210,6 +238,11 @@
   }
 
   function renderPortfolio(snapshot) {
+    const equity = get('equity');
+    equity.textContent = money(snapshot.equity, snapshot.display_currency);
+    equity.dataset.amount = snapshot.equity ?? '';
+    equity.dataset.currency = snapshot.display_currency ?? '';
+    describePnl(get('pnl'), snapshot.pnl, snapshot.display_currency);
     replaceRecords(get('wallets'), snapshot.wallets.map(wallet => {
       const row = record(`${wallet.market} · ${wallet.currency}`, `现金 ${money(wallet.cash, wallet.currency)} · 可用 ${money(wallet.available, wallet.currency)}`);
       Object.assign(row.dataset, { currency: wallet.currency, cash: wallet.cash, available: wallet.available });
@@ -219,8 +252,21 @@
       const currency = currencyCodes[position.market];
       const row = record(`${position.market} · ${position.symbol}`, `${position.quantity} 股 · 成本 ${money(position.cost, currency)} · 市值 ${money(position.value, currency)}`);
       Object.assign(row.dataset, { market: position.market, symbol: position.symbol, quantity: position.quantity });
+      const pnl = element('strong');
+      describePnl(pnl, position.pnl, currency);
+      pnl.textContent = `盈亏 ${pnl.textContent}`;
+      row.append(pnl);
       return row;
     }), '暂无持仓');
+  }
+
+  function clearPortfolio() {
+    for (const node of [get('equity'), get('pnl')]) {
+      node.textContent = '—';
+      Object.assign(node.dataset, { amount: '', currency: '', sign: '' });
+    }
+    replaceRecords(get('wallets'), [], '当前余额不可用');
+    replaceRecords(get('positions'), [], '当前持仓不可用');
   }
 
   async function loadFunding(cursor = null) {
@@ -260,6 +306,7 @@
   async function showDetail(id) {
     const version = ++detailVersion;
     detailId = id;
+    if (get('order-detail').dataset.orderId !== id) get('order-detail').hidden = true;
     try {
       const order = await request(`/orders/${encodeURIComponent(id)}`);
       if (version === detailVersion) renderOrderDetail(order);
@@ -307,8 +354,16 @@
     const errors = [];
     try {
       try { renderPortfolio(await request('/portfolio?route=local')); }
-      catch (error) { errors.push(`持仓和余额：${error.message}`); }
-      const fundingLoad = loadFunding().catch(error => errors.push(`资金流水：${error.message}`));
+      catch (error) {
+        clearPortfolio();
+        errors.push(`持仓、余额和盈亏：${error.message}`);
+      }
+      const fundingLoad = loadFunding().catch(error => {
+        fundingCursor = null;
+        get('funding-more').hidden = true;
+        replaceRecords(get('funding'), [], '当前资金流水不可用');
+        errors.push(`资金流水：${error.message}`);
+      });
       await Promise.all([fundingLoad, orders && loadOrders()]);
       message(status, errors.join(' · '), errors.length > 0);
     } finally {
@@ -428,8 +483,11 @@
     });
   }
   market.addEventListener('change', () => { discardDraft(); selectSymbols(''); syncTicket(); loadChart(); });
-  symbol.addEventListener('change', () => { discardDraft(); renderQuote(); loadChart(); });
+  symbol.addEventListener('change', showSymbol);
   interval.addEventListener('change', loadChart);
+  get('reference').addEventListener('toggle', event => {
+    if (event.currentTarget.open) window.mountTradingViewReference(get('reference-chart'));
+  });
   kind.addEventListener('change', syncTicket);
   get('market-refresh').addEventListener('click', () => { discardDraft(); loadMarkets(); });
   get('ticket').addEventListener('submit', previewOrder);

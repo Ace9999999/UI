@@ -6,6 +6,7 @@
   <title>模拟交易 · 本地 API 联调</title>
   <link rel="stylesheet" href="./pilot-ui.css">
   <script src="../pilot-preview.js" defer></script>
+  <script src="./tradingview-reference.js" defer></script>
   <script src="./pilot-ui.js" defer></script>
 </head>
 <body>
@@ -43,10 +44,19 @@
           </div>
           <div id="pilot-quote" class="quote-values" aria-live="polite"></div>
           <button id="pilot-market-refresh" type="button">刷新行情</button>
+          <details class="review">
+            <summary>行情列表</summary>
+            <div id="pilot-market-list" class="records pagination" aria-label="所选市场行情"></div>
+          </details>
           <figure>
             <canvas id="pilot-chart" width="730" height="242" hidden role="img" aria-label="本地模拟 OHLC 图表"></canvas>
             <figcaption id="pilot-chart-status" role="status">等待行情</figcaption>
           </figure>
+          <details id="pilot-reference" class="review">
+            <summary>TradingView 参考图</summary>
+            <p>第三方参考行情。模拟委托使用上方的后端行情。</p>
+            <div id="pilot-reference-chart"></div>
+          </details>
         </section>
 
         <section class="card" aria-labelledby="ticket-title">
@@ -88,6 +98,14 @@
       </section>
 
       <section class="account-layout" id="pilot-account" aria-label="持仓与资金" hidden>
+        <p id="pilot-account-status" class="feedback" role="status"></p>
+        <section class="card account-overview" aria-labelledby="equity-title">
+          <h2 id="equity-title">账户总览</h2>
+          <dl class="account-metrics">
+            <div><dt>总资产</dt><dd id="pilot-equity">—</dd></div>
+            <div><dt>账户盈亏</dt><dd id="pilot-pnl">—</dd></div>
+          </dl>
+        </section>
         <section class="card" aria-labelledby="wallet-title">
           <header class="section-header"><h2 id="wallet-title">余额</h2><button id="pilot-account-refresh" type="button">刷新持仓和资金</button></header>
           <div id="pilot-wallets" class="records"></div>
@@ -100,7 +118,6 @@
           <h2 id="ledger-title">资金流水</h2>
           <div id="pilot-funding" class="records"></div>
           <button id="pilot-funding-more" class="pagination" type="button" hidden>加载更早流水</button>
-          <p id="pilot-account-status" class="feedback" role="status"></p>
         </section>
       </section>
     </div>

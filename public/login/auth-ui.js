@@ -13,6 +13,7 @@
   if (!panel) return;
 
   let session = API_BASE ? readSession() : null;
+  let pilotProfile = null;
   let mode = 'login';
   let refreshTimer = null;
   let refreshInFlight = null;
@@ -127,8 +128,10 @@
 
   function saveSession(value) {
     session = value;
-    if (pilot) pilot.setToken(value?.accessToken);
-    else if (value) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+    if (pilot) {
+      pilotProfile = null;
+      pilot.setToken(value?.accessToken);
+    } else if (value) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(value));
     else sessionStorage.removeItem(STORAGE_KEY);
     scheduleRefresh();
     renderSession();
@@ -183,9 +186,15 @@
   }
 
   async function loadProfile() {
-    const profile = await send(pilot ? '/me' : '/users/me');
-    renderSession(profile);
-    return profile;
+    try {
+      const profile = await send(pilot ? '/me' : '/users/me');
+      if (pilot) pilotProfile = profile;
+      renderSession(profile);
+      return profile;
+    } catch (error) {
+      if (pilot && error.status === 401) saveSession(null);
+      throw error;
+    }
   }
 
   function scheduleRefresh() {
@@ -205,12 +214,12 @@
   }
 
   function renderSession(profile) {
-    const loggedIn = Boolean(session?.accessToken && (pilot || session?.refreshToken));
+    const loggedIn = Boolean(session?.accessToken && (pilot ? pilotProfile : session?.refreshToken));
     form.hidden = loggedIn;
     modeToggle.hidden = loggedIn;
     sessionPanel.hidden = !loggedIn;
     if (!loggedIn) return;
-    const data = profile || session.user || {};
+    const data = profile || pilotProfile || session.user || {};
     const profileNode = sessionPanel.querySelector('[data-profile]');
     const name = data.loginId || data.login;
     profileNode.textContent = name ? `${name} · ${data.status || '已认证'}` : `用户 ${data.id || '(资料加载中)'}`;
@@ -302,9 +311,9 @@
   if (session?.accessToken && (pilot || session?.refreshToken)) {
     renderSession();
     setMessage('正在恢复当前标签页的登录状态……');
-    loadProfile().then(() => setMessage('登录状态已恢复。')).catch(error => {
-      if (pilot && error.status === 401) saveSession(null);
-      setMessage(`会话恢复失败：${error.message}`, true);
-    });
+    if (pilot) { submit.disabled = true; modeToggle.hidden = true; }
+    loadProfile().then(() => setMessage('登录状态已恢复。'))
+      .catch(error => setMessage(`会话恢复失败：${error.message}`, true))
+      .finally(() => { if (pilot) { submit.disabled = false; renderSession(); } });
   }
 })();

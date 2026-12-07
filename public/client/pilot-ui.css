@@ -35,7 +35,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .trade-layout, .account-layout { display: grid; gap: 12px; align-items: start; }
 .trade-layout { grid-template-columns: minmax(0, 2fr) minmax(270px, 1fr); }
 .account-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.account-layout .ledger { grid-column: 1 / -1; }
+.account-layout > .ledger, .account-overview, #pilot-account-status { grid-column: 1 / -1; }
+.account-metrics { display: flex; gap: 14px 40px; flex-wrap: wrap; margin: 0; }
+.account-metrics dt { color: var(--muted); font-size: .9rem; }
+.account-metrics dd { margin: 4px 0 0; font-size: 1.15rem; }
+[data-sign="profit"] { color: var(--accent); }
+[data-sign="loss"] { color: #ffaaa9; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
 .quote-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); }
 .fields label { display: grid; gap: 4px; color: var(--muted); }
@@ -50,10 +55,14 @@ figcaption, .quote-values { font-size: .9rem; color: var(--muted); margin: 8px 0
 .feedback:empty { display: none; }
 [data-error="true"] { color: #ffaaa9; }
 .review { padding: 12px; margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.review summary { cursor: pointer; }
+#pilot-reference-chart iframe { display: block; width: 100%; height: 100%; border: 0; }
 .records { display: grid; gap: 7px; }
 .record { min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 10px; background: #0c121c; border-radius: 7px; }
 .record p { font-size: .9rem; margin: 4px 0 0; color: var(--muted); }
 .record .actions { gap: 5px; }
+.quote-row { width: 100%; text-align: left; }
+.quote-row[aria-pressed="true"] { border-color: var(--accent); }
 .pagination { margin-top: 10px; }
 @media (max-width: 670px) {
   main { width: calc(100% - 24px); padding-top: 18px; }
