@@ -63,10 +63,48 @@ jobs:
           done
 
       - name: Authenticate Vercel CLI with GitHub OIDC
+        id: vercel-oidc
         uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
         with:
           team: ${{ secrets.VERCEL_ORG_ID }}
           audience: https://github.com/Ace9999999
+          policy: pol_ef631268-9563-46c5-9666-764ee76fd9c6
+
+      - name: Diagnose a failed OIDC exchange
+        if: ${{ failure() && steps.vercel-oidc.outcome == 'failure' }}
+        shell: bash
+        run: |
+          node --input-type=module <<'EOF'
+          const url = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          const audience = 'https://github.com/Ace9999999';
+          url.searchParams.set('audience', audience);
+          const aws = await fetch(url, {headers: {Authorization: `Bearer ${process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}`}});
+          console.log('GitHub identity status:', aws.status);
+          if (!aws.ok) process.exit(1);
+          const {value} = await aws.json();
+          const claims = JSON.parse(Buffer.from(value.split('.')[1], 'base64url'));
+          const expected = {aud: audience, repository: 'Ace9999999/UI', ref: 'refs/heads/main',
+            sub: 'repo:Ace9999999/UI:environment:production',
+            workflow_ref: 'Ace9999999/UI/.github/workflows/deploy-trading-ui.yml@refs/heads/main'};
+          for (const [name, expectedValue] of Object.entries(expected)) {
+            console.log(`${name} exact match: ${claims[name] === expectedValue}`);
+          }
+          const response = await fetch('https://api.vercel.com/login/oauth/token', {method: 'POST', body: new URLSearchParams({
+            grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+            client_id: 'cl_HYyOPBNtFMfHhaUn9L4QPfTZz6TP47bp',
+            subject_token_type: 'urn:ietf:params:oauth:token-type:id_token',
+            requested_token_type: 'urn:ietf:params:oauth:token-type:access_token',
+            team_id_or_slug: process.env.VERCEL_ORG_ID,
+            policy_id: 'pol_ef631268-9563-46c5-9666-764ee76fd9c6', subject_token: value,
+          })});
+          const error = response.ok ? null : await response.json();
+          const code = typeof error?.error === 'string' && /^[a-z_]{1,40}$/.test(error.error) ? error.error : 'unknown';
+          console.log('Vercel exchange status:', response.status, 'code:', code);
+          const explanation = String(error?.error_description || '').toLowerCase();
+          for (const clue of ['policy', 'claim', 'team', 'no match', 'not authorized', 'project', 'not available', 'plan', 'audience', 'not found', 'access', 'invalid', 'disabled']) {
+            if (explanation.includes(clue)) console.log('Vercel error mentions:', clue);
+          }
+          EOF
 
       - name: Deploy to Vercel production
         run: |
