@@ -462,7 +462,7 @@ def test_tradingview_free_chart_is_embedded_without_order_api(page: Page, trade_
         assert study in config["studies"]
     assert json.loads(config["studies_overrides"]) == {
         "moving average.length": 20,
-        "moving average exponential.length": 50,
+        "exponential moving average.length": 50,
         "relative strength index.length": 14,
         "bollinger bands.upper.color": "#42A5F5",
         "bollinger bands.median.color": "#FFFFFF",
