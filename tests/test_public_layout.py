@@ -32,8 +32,10 @@ def test_public_pages_fit_viewport_and_login_cannot_send_credentials(browser, wi
         if route.request.method not in ("GET", "HEAD", "OPTIONS"):
             writes.append(url)
             route.abort()
-        elif url == "https://trading-ui.test/login/?apiBase=https%3A%2F%2Fexample.test":
+        elif url == "https://trading-ui.test/login/?mode=pilot&apiBase=http%3A%2F%2F127.0.0.1%3A47327":
             route.fulfill(path=PUBLIC / "login/index.html", content_type="text/html")
+        elif url == "https://trading-ui.test/pilot-preview.js":
+            route.fulfill(path=PUBLIC / "pilot-preview.js", content_type="text/javascript")
         elif url == "https://trading-ui.test/login/auth-ui.js":
             route.fulfill(path=PUBLIC / "login/auth-ui.js", content_type="text/javascript")
         else:
@@ -52,10 +54,13 @@ def test_public_pages_fit_viewport_and_login_cannot_send_credentials(browser, wi
             assert_no_horizontal_overflow(page, width)
 
         page.route("**/*", serve_public)
-        assert page.goto("https://trading-ui.test/login/?apiBase=https%3A%2F%2Fexample.test").status == 200
+        page.add_init_script("window.UI_API_BASE = 'http://127.0.0.1:47327/api/pilot';")
+        assert page.goto("https://trading-ui.test/login/?mode=pilot&apiBase=http%3A%2F%2F127.0.0.1%3A47327").status == 200
         expect(page.get_by_text("正式认证后端尚未接入，请勿输入真实账号或密码。")).to_be_visible()
         expect(page.get_by_role("button", name="登录", exact=True)).to_be_disabled()
+        expect(page.get_by_label("邮箱或登录 ID")).to_be_disabled()
         expect(page.get_by_label("密码", exact=True)).to_be_disabled()
+        expect(page.get_by_role("button", name="没有账户？立即注册")).to_be_hidden()
         assert_no_horizontal_overflow(page, width)
         assert not writes
 

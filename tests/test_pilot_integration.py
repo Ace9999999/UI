@@ -11,6 +11,7 @@ from playwright.sync_api import expect
 
 API = 'http://127.0.0.1:47327/api/pilot'
 FRONT = 'http://127.0.0.1:8081'
+SESSION_KEY = 'trading.pilot.session.v1'
 INVITE = os.getenv('PILOT_TEST_INVITE')
 ARTIFACTS = os.getenv('PILOT_TEST_ARTIFACTS')
 pytestmark = pytest.mark.skipif(not INVITE, reason='Requires the isolated Pilot fixture and its invite')
@@ -33,40 +34,119 @@ def record_screenshot(page, name):
         page.screenshot(path=str(Path(ARTIFACTS) / f'pilot-{name}.png'), full_page=True)
 
 
-def register_and_login(page, width):
+def register_account(page, width):
     login = f'pilot-ui-{uuid4().hex[:12]}@example.test'
     password = f'Local-Pilot-{uuid4().hex}'
     assert page.goto(FRONT + '/').status == 200
     page.get_by_role('link', name='本地 API 联调').click()
     page.get_by_role('link', name='登录或注册').click()
+    expect(page.get_by_role('button', name='登录', exact=True)).to_be_enabled()
+    expect(page.get_by_label('邮箱或登录 ID')).to_be_editable()
+    expect(page.get_by_label('密码', exact=True)).to_be_editable()
     page.get_by_role('button', name='没有账户？立即注册').click()
     page.get_by_label('邮箱或登录 ID').fill(login)
     page.get_by_label('密码', exact=True).fill(password)
     page.get_by_label('确认密码').fill(password)
     page.get_by_label('邀请码').fill(INVITE)
     no_overflow(page, width)
+    create = page.get_by_role('button', name='创建账户', exact=True)
+    if width == 1440:
+        expect(create).to_be_in_viewport(ratio=1)
     with page.expect_response(lambda r: r.url == API + '/register') as result:
-        page.get_by_role('button', name='创建账户', exact=True).click()
+        create.click()
     assert result.value.status == 201
     expect(page.locator('[data-profile]')).to_contain_text(login)
+    return login, password
 
+
+def register_and_login(page, width):
+    login, password = register_account(page, width)
     with page.expect_response(lambda r: r.url == API + '/logout') as result:
         page.get_by_role('button', name='退出登录').click()
     assert result.value.status == 200
     expect(page.get_by_role('button', name='登录', exact=True)).to_be_enabled()
     page.get_by_label('邮箱或登录 ID').fill(login)
     page.get_by_label('密码', exact=True).fill(password)
-    with page.expect_response(lambda r: r.url == API + '/login') as result:
-        page.get_by_role('button', name='登录', exact=True).click()
-    assert result.value.status == 200
-    expect(page.locator('[data-profile]')).to_contain_text(login)
     with page.expect_response(lambda r: r.url == API + '/markets') as result:
-        page.get_by_role('button', name='打开前台').click()
+        with page.expect_response(lambda r: r.url == API + '/login') as sign_in:
+            page.get_by_role('button', name='登录', exact=True).click()
+    assert sign_in.value.status == 200
+    expect(page).to_have_url(FRONT + '/client/pilot.html')
+    expect(page.locator('#pilot-profile')).to_contain_text(login)
     assert result.value.status == 200
     assert result.value.request.all_headers()['authorization'].startswith('Bearer ')
     assert result.value.json()['source'] == 'demo_replay'
     no_overflow(page, width)
     return result.value.json()['markets']
+
+
+@pytest.mark.parametrize('width', [1440, 390])
+def test_local_login_errors_token_logout_and_expiry(browser, width):
+    with browser.new_context(viewport={'width': width, 'height': 810 if width == 1440 else 844}, is_mobile=width == 390,
+                             has_touch=width == 390, service_workers='block') as context:
+        context.route('**/*', allow_local)
+        page = context.new_page()
+        login, password = register_account(page, width)
+        original = page.evaluate('key => sessionStorage.getItem(key)', SESSION_KEY)
+        assert original
+        page.get_by_role('button', name='退出登录').click()
+        expect(page.get_by_role('button', name='登录', exact=True)).to_be_enabled()
+        assert page.evaluate('key => sessionStorage.getItem(key)', SESSION_KEY) is None
+        assert context.request.get(API + '/me', headers={'Authorization': f'Bearer {original}'}).status == 401
+
+        page.goto(FRONT + '/login/')
+        login_field = page.get_by_label('邮箱或登录 ID')
+        password_field = page.get_by_label('密码', exact=True)
+        submit = page.get_by_role('button', name='登录', exact=True)
+        login_field.fill(login)
+        password_field.fill('wrong')
+        no_overflow(page, width)
+        with page.expect_response(lambda r: r.url == API + '/login') as denied:
+            submit.click()
+        assert denied.value.status == 401
+        expect(page.get_by_role('alert')).to_have_text(denied.value.json()['detail'])
+        expect(page.locator('#auth-session')).to_be_hidden()
+        assert page.evaluate('key => sessionStorage.getItem(key)', SESSION_KEY) is None
+
+        def disconnect(route):
+            route.abort('connectionrefused')
+
+        page.route(API + '/login', disconnect)
+        password_field.fill(password)
+        submit.click()
+        expect(page.get_by_role('alert')).to_contain_text('本地服务未启动')
+        expect(submit).to_be_enabled()
+        expect(page.locator('#auth-session')).to_be_hidden()
+        assert page.evaluate('key => sessionStorage.getItem(key)', SESSION_KEY) is None
+        page.unroute(API + '/login', disconnect)
+
+        with page.expect_response(lambda r: r.url == API + '/login') as signed_in:
+            submit.click()
+        assert signed_in.value.status == 200
+        expect(page).to_have_url(FRONT + '/client/pilot.html')
+        expect(page.locator('#pilot-workspace')).to_be_visible()
+        expect(page.locator('#pilot-chart')).to_be_visible()
+        expect(page.locator('#pilot-funding')).to_contain_text('暂无资金流水')
+        expect(page.locator('#pilot-order-list')).to_contain_text('暂无订单')
+        token = page.evaluate('key => sessionStorage.getItem(key)', SESSION_KEY)
+        assert token and token != original
+        headers = {'Authorization': f'Bearer {token}'}
+        if width == 1440:
+            page.get_by_role('button', name='持仓与资金').click()
+            expect(page.get_by_role('button', name='刷新持仓和资金')).to_be_enabled()
+        assert context.request.post(API + '/logout', headers=headers).status == 200
+        if width == 1440:
+            with page.expect_response(lambda r: r.url == API + '/portfolio?route=local' and r.status == 401):
+                page.get_by_role('button', name='刷新持仓和资金').click()
+        else:
+            with page.expect_response(lambda r: r.url == API + '/me' and r.status == 401):
+                page.reload(wait_until='commit')
+        expect(page).to_have_url(FRONT + '/login/?reason=expired')
+        expect(page.get_by_role('alert')).to_have_text('登录已失效，请重新登录。')
+        expect(submit).to_be_enabled()
+        assert page.evaluate('key => sessionStorage.getItem(key)', SESSION_KEY) is None
+        no_overflow(page, width)
+        record_screenshot(page, f'auth-expired-{width}')
 
 
 def preview(page, side, quantity, limit=None):

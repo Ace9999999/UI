@@ -1,6 +1,6 @@
 """登录页对真实 Spring Boot 认证 API 的端到端回归。
 
-运行前启动后端并保持静态预览服务在 FRONT_BASE_URL（默认 8001）。
+运行前启动后端并保持静态预览服务在 FRONT_BASE_URL（默认 8081）。
 测试账号为随机生成的本地临时账号，不使用真实凭据或资金接口。
 """
 
@@ -9,8 +9,8 @@ import uuid
 
 from playwright.sync_api import Page, expect
 
-BASE_URL = os.getenv("FRONT_BASE_URL", "http://127.0.0.1:8001")
-LOGIN_URL = f"{BASE_URL.rstrip('/')}/login/index.html"
+BASE_URL = os.getenv("FRONT_BASE_URL", "http://127.0.0.1:8081")
+LOGIN_URL = f"{BASE_URL.rstrip('/')}/login/index.html?mode=legacy"
 PASSWORD = "Local-Test-Password-2026!"
 
 
