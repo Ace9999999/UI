@@ -1,0 +1,63 @@
+:root {
+  color-scheme: dark;
+  font-family: Inter, system-ui, sans-serif;
+  background: #0a0e14;
+  color: #e8ecf1;
+  --panel: #111823;
+  --line: #2a3646;
+  --muted: #acb7c6;
+  --accent: #78dfca;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scrollbar-width: none; }
+body { margin: 0; }
+main { width: min(1180px, calc(100% - 32px)); margin: auto; padding: 28px 0 40px; }
+h1, h2, strong { font-weight: 500; }
+h1 { margin: 0; font-size: clamp(26px, 4vw, 40px); }
+h2 { margin: 0 0 14px; font-size: 18px; }
+p { margin: .65em 0; }
+p, dd, small, strong { overflow-wrap: anywhere; }
+button, select, input, a { font: inherit; }
+button, select, input { padding: 8px 10px; color: inherit; background: #131d29; border: 1px solid var(--line); border-radius: 7px; min-height: 40px; }
+button, a { cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+a { color: var(--accent); padding: 8px 0; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pilot-header, .section-header { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
+.pilot-header p { color: var(--muted); }
+.section-header { margin-bottom: 12px; }
+.section-header h2 { margin: 0; }
+.actions, .tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.tabs { margin: 18px 0 14px; }
+.tabs [aria-pressed="true"], .primary { background: var(--accent); color: #081a18; border-color: var(--accent); }
+.card { min-width: 0; padding: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.trade-layout, .account-layout { display: grid; gap: 12px; align-items: start; }
+.trade-layout { grid-template-columns: minmax(0, 2fr) minmax(270px, 1fr); }
+.account-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.account-layout .ledger { grid-column: 1 / -1; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.quote-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); }
+.fields label { display: grid; gap: 4px; color: var(--muted); }
+.fields select, .fields input { width: 100%; }
+fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
+legend { padding: 0; margin-bottom: 10px; color: var(--muted); }
+figure { margin: 14px 0 0; }
+canvas { display: block; width: 100%; height: auto; border-radius: 7px; background: #0a1019; }
+figcaption, .quote-values { font-size: .9rem; color: var(--muted); margin: 8px 0; }
+.quote-values { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.feedback { font-size: .92rem; min-height: 1.3em; color: var(--accent); }
+.feedback:empty { display: none; }
+[data-error="true"] { color: #ffaaa9; }
+.review { padding: 12px; margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.records { display: grid; gap: 7px; }
+.record { min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 10px; background: #0c121c; border-radius: 7px; }
+.record p { font-size: .9rem; margin: 4px 0 0; color: var(--muted); }
+.record .actions { gap: 5px; }
+.pagination { margin-top: 10px; }
+@media (max-width: 670px) {
+  main { width: calc(100% - 24px); padding-top: 18px; }
+  .card { padding: 12px; }
+  .trade-layout, .account-layout { grid-template-columns: minmax(0, 1fr); }
+  .quote-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); }
+}

@@ -4,7 +4,9 @@
   const params = new URLSearchParams(window.location.search);
   const localPreview = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   const configuredApi = window.UI_API_BASE || '';
-  const API_BASE = (localPreview ? (params.get('apiBase') || configuredApi || 'http://127.0.0.1:8080/api/v1') : configuredApi).replace(/\/+$/, '');
+  const pilot = window.PilotPreview?.enabled ? window.PilotPreview : null;
+  const API_BASE = (pilot ? pilot.base :
+    localPreview ? (params.get('apiBase') || configuredApi || 'http://127.0.0.1:8080/api/v1') : configuredApi).replace(/\/+$/, '');
   const authUnavailable = '正式认证后端尚未接入，请勿输入真实账号或密码。';
   const STORAGE_KEY = 'trading.auth.session.v1';
   const panel = document.querySelector('.panel');
@@ -68,6 +70,12 @@
   form.insertBefore(confirmField, submit);
   const confirmInput = confirmField.querySelector('input');
   passwordInput.autocomplete = 'current-password';
+  const inviteField = document.createElement('div');
+  inviteField.className = 'field';
+  inviteField.hidden = true;
+  inviteField.innerHTML = '<label for="pilot-invite">邀请码</label><div class="inp"><input id="pilot-invite" type="text" autocomplete="off" maxlength="256"></div>';
+  const inviteInput = inviteField.querySelector('input');
+  if (pilot) form.insertBefore(inviteField, submit);
 
   const feedback = document.createElement('p');
   feedback.id = 'auth-feedback';
@@ -83,6 +91,7 @@
   sessionPanel.setAttribute('aria-live', 'polite');
   sessionPanel.style.cssText = 'margin-top:22px;padding:18px;border:1px solid rgba(231,196,119,.25);border-radius:14px;background:rgba(255,255,255,.025);color:#ddd;font-size:14px;line-height:1.7';
   sessionPanel.innerHTML = '<h3 style="margin:0 0 10px;color:#e7c477;font-size:18px">已登录</h3><p data-profile style="margin:0 0 12px;overflow-wrap:anywhere"></p><p data-expiry style="margin:0 0 14px;color:#999"></p><div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" data-refresh class="auth-action">立即刷新 Token</button><button type="button" data-client class="auth-action">打开前台</button><button type="button" data-logout class="auth-action">退出登录</button></div>';
+  if (pilot) sessionPanel.querySelector('[data-refresh]').hidden = true;
   panel.insertBefore(sessionPanel, note || null);
   const localStyle = document.createElement('style');
   localStyle.textContent = '.auth-action{border:1px solid rgba(231,196,119,.35);border-radius:9px;background:#171719;color:#e7c477;padding:9px 12px;cursor:pointer;font:inherit}.auth-action:hover{background:#222}#auth-submit{width:100%;border:0;cursor:pointer;font-family:inherit}#auth-submit:disabled,.auth-action:disabled{opacity:.6;cursor:wait}#auth-form .field[hidden],#auth-session[hidden]{display:none!important}';
@@ -92,7 +101,8 @@
     Array.from(note.childNodes).forEach(node => {
       if (node.nodeType === Node.TEXT_NODE) node.remove();
     });
-    note.append(document.createTextNode(API_BASE ? 'Token 仅临时保存在当前标签页会话中。' : authUnavailable));
+    note.append(document.createTextNode(pilot ? '本地模拟 API · 仅使用测试账户。' :
+      API_BASE ? 'Token 仅临时保存在当前标签页会话中。' : authUnavailable));
     if (API_BASE) note.title = `API: ${API_BASE}`;
   }
   modeToggle.setAttribute('role', 'button');
@@ -108,6 +118,7 @@
   modeToggle.append(arrow);
 
   function readSession() {
+    if (pilot) return pilot.token() ? { accessToken: pilot.token() } : null;
     try {
       const value = sessionStorage.getItem(STORAGE_KEY);
       return value ? JSON.parse(value) : null;
@@ -116,7 +127,8 @@
 
   function saveSession(value) {
     session = value;
-    if (value) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+    if (pilot) pilot.setToken(value?.accessToken);
+    else if (value) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(value));
     else sessionStorage.removeItem(STORAGE_KEY);
     scheduleRefresh();
     renderSession();
@@ -140,6 +152,7 @@
   }
 
   async function send(path, { method = 'GET', body, auth = true, retry = true } = {}) {
+    if (pilot) return pilot.request(path, { method, body, auth });
     const headers = { Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (auth && session?.accessToken) headers.Authorization = `Bearer ${session.accessToken}`;
@@ -170,7 +183,7 @@
   }
 
   async function loadProfile() {
-    const profile = await send('/users/me');
+    const profile = await send(pilot ? '/me' : '/users/me');
     renderSession(profile);
     return profile;
   }
@@ -192,16 +205,18 @@
   }
 
   function renderSession(profile) {
-    const loggedIn = Boolean(session?.accessToken && session?.refreshToken);
+    const loggedIn = Boolean(session?.accessToken && (pilot || session?.refreshToken));
     form.hidden = loggedIn;
     modeToggle.hidden = loggedIn;
     sessionPanel.hidden = !loggedIn;
     if (!loggedIn) return;
     const data = profile || session.user || {};
     const profileNode = sessionPanel.querySelector('[data-profile]');
-    profileNode.textContent = data.loginId ? `${data.loginId} · ${data.status || '已认证'}` : `用户 ${data.id || '(资料加载中)'}`;
+    const name = data.loginId || data.login;
+    profileNode.textContent = name ? `${name} · ${data.status || '已认证'}` : `用户 ${data.id || '(资料加载中)'}`;
     const expiryNode = sessionPanel.querySelector('[data-expiry]');
-    expiryNode.textContent = `Access Token 有效期：${session.expiresInSeconds || '未知'} 秒；刷新 Token 不会在页面显示。`;
+    expiryNode.textContent = pilot ? '当前标签页已连接本地模拟账户。' :
+      `Access Token 有效期：${session.expiresInSeconds || '未知'} 秒；刷新 Token 不会在页面显示。`;
   }
 
   function setMode(next) {
@@ -212,8 +227,10 @@
     toggleLabel.textContent = registering ? '已有账户？返回登录' : '没有账户？立即注册';
     confirmField.hidden = !registering;
     confirmInput.required = registering;
+    inviteField.hidden = !registering;
+    inviteInput.required = Boolean(pilot && registering);
     passwordInput.autocomplete = registering ? 'new-password' : 'current-password';
-    setMessage(registering ? '新账户默认为只读/待审核状态，不会自动获得交易权限。' : '请输入已有账户凭据。');
+    setMessage(registering ? (pilot ? '请输入本地模拟环境的邀请码。' : '新账户默认为只读/待审核状态，不会自动获得交易权限。') : '请输入已有账户凭据。');
   }
 
   modeToggle.addEventListener('click', () => setMode(mode === 'login' ? 'register' : 'login'));
@@ -230,17 +247,23 @@
     if (password.length < 12 || password.length > 128) return setMessage('密码长度必须为 12–128 个字符。', true);
     if (new TextEncoder().encode(password).length > 72) return setMessage('密码的 UTF-8 编码不能超过 72 字节。', true);
     if (mode === 'register' && password !== confirmInput.value) return setMessage('两次输入的密码不一致。', true);
+    const invite = inviteInput.value.trim();
+    if (pilot && mode === 'register' && !invite) return setMessage('请填写邀请码。', true);
     submit.disabled = true;
     setMessage(mode === 'register' ? '正在创建账户……' : '正在登录……');
     try {
-      const result = await send(mode === 'register' ? '/auth/register' : '/auth/login', {
-        method: 'POST', auth: false, body: { loginId, password }
+      const action = mode === 'register' ? '/register' : '/login';
+      const body = pilot ? { login: loginId, password, ...(mode === 'register' ? { invite } : {}) } : { loginId, password };
+      const result = await send(pilot ? action : `/auth${action}`, {
+        method: 'POST', auth: false, body
       });
-      saveSession(result);
+      if (pilot && !result.token) throw new Error('本地 API 未返回登录 Token。');
+      saveSession(pilot ? { accessToken: result.token } : result);
       passwordInput.value = '';
       confirmInput.value = '';
+      inviteInput.value = '';
       setMessage(mode === 'register' ? '注册成功，正在读取账户资料。' : '登录成功，正在读取账户资料。');
-      try { await loadProfile(); setMessage('认证成功，已连接真实后端。'); }
+      try { await loadProfile(); setMessage(pilot ? '认证成功，已连接本地模拟 API。' : '认证成功，已连接真实后端。'); }
       catch (error) { setMessage(`已取得 Token，但资料读取失败：${error.message}`, true); }
     } catch (error) {
       setMessage(error.message, true);
@@ -253,16 +276,19 @@
     catch (error) { setMessage(`刷新失败：${error.message}`, true); }
     finally { button.disabled = false; }
   });
-  sessionPanel.querySelector('[data-client]').addEventListener('click', () => { window.location.href = '../client/index.html'; });
+  sessionPanel.querySelector('[data-client]').addEventListener('click', () => {
+    window.location.href = pilot ? '../client/pilot.html' : '../client/index.html';
+  });
   sessionPanel.querySelector('[data-logout]').addEventListener('click', async event => {
     const button = event.currentTarget; button.disabled = true;
-    try { if (session?.accessToken) await send('/auth/logout', { method: 'POST' }); }
-    catch (error) { setMessage(`后端退出未确认：${error.message}`, true); }
+    let failure;
+    try { if (session?.accessToken) await send(pilot ? '/logout' : '/auth/logout', { method: 'POST' }); }
+    catch (error) { failure = error; }
     finally {
       saveSession(null);
       form.reset();
       setMode('login');
-      setMessage('已清除此标签页登录状态。');
+      setMessage(failure ? `后端退出未确认：${failure.message}` : '已清除此标签页登录状态。', Boolean(failure));
       button.disabled = false;
     }
   });
@@ -273,9 +299,12 @@
     modeToggle.hidden = true;
     setMessage('当前为页面预览，登录和注册暂不可用。');
   }
-  if (session?.accessToken && session?.refreshToken) {
+  if (session?.accessToken && (pilot || session?.refreshToken)) {
     renderSession();
     setMessage('正在恢复当前标签页的登录状态……');
-    loadProfile().then(() => setMessage('登录状态已恢复。')).catch(error => setMessage(`会话恢复失败：${error.message}`, true));
+    loadProfile().then(() => setMessage('登录状态已恢复。')).catch(error => {
+      if (pilot && error.status === 401) saveSession(null);
+      setMessage(`会话恢复失败：${error.message}`, true);
+    });
   }
 })();
