@@ -14,6 +14,7 @@
 - 本脚本只测试本地演示页，不提交真实交易。
 """
 
+import json
 import os
 import re
 from urllib.parse import quote
@@ -36,7 +37,7 @@ def trade_frame(page: Page) -> FrameLocator:
     page.add_init_script("if (!localStorage.getItem('__front_test_initialized')) { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('__front_test_initialized', '1'); }")
     page.goto(url, wait_until="networkidle")
 
-    iframe = page.locator("iframe")
+    iframe = page.locator("iframe#v")
     expect(iframe).to_have_count(1)
     frame = iframe.content_frame
 
@@ -353,8 +354,8 @@ def test_tradingview_free_chart_is_embedded_without_order_api(page: Page, trade_
     expect(page.locator("#tv-free-chart")).to_have_count(1)
     widget_script = page.locator('#tv-free-chart script[src*="tradingview.com"]')
     expect(widget_script).to_have_count(1)
-    config = widget_script.text_content() or ""
-    assert '"symbol":"NASDAQ:AAPL"' in config
+    config = json.loads(widget_script.text_content() or "{}")
+    assert config["symbol"] == "NASDAQ:AAPL"
     for study in (
         "MASimple@tv-basicstudies",
         "MAExp@tv-basicstudies",
@@ -365,21 +366,20 @@ def test_tradingview_free_chart_is_embedded_without_order_api(page: Page, trade_
         "Volume@tv-basicstudies",
         "IchimokuCloud@tv-basicstudies",
     ):
-        assert study in config
-    assert '"moving average.length":20' in config
-    assert '"moving average exponential.length":50' in config
-    assert '"relative strength index.length":14' in config
-    for color_override in (
-        '"bollinger bands.upper.color":"#42A5F5"',
-        '"bollinger bands.median.color":"#FFFFFF"',
-        '"bollinger bands.lower.color":"#FF9800"',
-        '"bollinger bands.plots background.color":"#42A5F5"',
-        '"bollinger bands.plots background.transparency":92',
-        '"volume.volume.color.0":"#26A69A"',
-        '"volume.volume.color.1":"#EF5350"',
-        '"volume.volume.transparency":25',
-    ):
-        assert color_override in config
+        assert study in config["studies"]
+    assert json.loads(config["studies_overrides"]) == {
+        "moving average.length": 20,
+        "moving average exponential.length": 50,
+        "relative strength index.length": 14,
+        "bollinger bands.upper.color": "#42A5F5",
+        "bollinger bands.median.color": "#FFFFFF",
+        "bollinger bands.lower.color": "#FF9800",
+        "bollinger bands.plots background.color": "#42A5F5",
+        "bollinger bands.plots background.transparency": 92,
+        "volume.volume.color.0": "#26A69A",
+        "volume.volume.color.1": "#EF5350",
+        "volume.volume.transparency": 25,
+    }
     assert page.locator("#tv-free-chart").get_attribute("id") == "tv-free-chart"
 
 
