@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "public/**"
+      - "tests/test_front_trade_flow.py"
       - ".github/workflows/deploy-trading-ui.yml"
   workflow_dispatch:
 
@@ -31,23 +32,36 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check deployment secrets
+        shell: bash
+        run: |
+          missing=0
+          for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing GitHub Actions secret ${name}"
+              missing=1
+            fi
+          done
+          exit "$missing"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
 
-      - name: Install Vercel CLI
-        run: npm install --global vercel@latest
-
-      - name: Pull Vercel project settings
-        working-directory: public
-        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
-
-      - name: Build Vercel deployment
-        working-directory: public
-        run: vercel build --prod --token="$VERCEL_TOKEN"
+      - name: Check public files before deploying
+        run: |
+          git diff --check HEAD^ HEAD
+          node --check public/login/auth-ui.js
+          for file in index.html client/index.html login/index.html login/auth-ui.js manus-routes.json; do
+            test -s "public/$file"
+          done
 
       - name: Deploy to Vercel production
-        working-directory: public
-        run: vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+        run: |
+          release=$(mktemp -d)
+          git archive HEAD public | tar -xf - -C "$release"
+          npx --yes vercel@68.6.0 deploy --cwd "$release" --prod --yes --token="$VERCEL_TOKEN"

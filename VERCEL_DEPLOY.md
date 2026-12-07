@@ -1,6 +1,6 @@
 # Trading UI：GitHub Actions + Vercel 部署
 
-本仓库的 `main` 分支在 `public/` 下保存可直接发布的 Trading UI。工作流文件 `.github/workflows/deploy-trading-ui.yml` 会在 `public/` 或工作流发生变化时自动执行：安装 Vercel CLI、拉取项目配置、构建并发布生产版本。
+本仓库的 `main` 分支在 `public/` 下保存可直接发布的 Trading UI。`.github/workflows/deploy-trading-ui.yml` 会在部署相关文件变更后检查配置，将提交中的 `public/` 导出到独立目录，再通过 Vercel CLI 发布。
 
 ## GitHub Secrets
 
@@ -14,7 +14,7 @@
 
 ## Vercel 项目
 
-将项目根目录设为仓库中的 `public/` 目录，框架选择 **Other**，构建命令留空或关闭，输出目录留空。也可以先在本地运行 `vercel link`，将 `public/` 关联到目标项目，再从项目设置中复制 Team/账户 ID 和 Project ID。
+将项目根目录设为 `public`，框架选择 **Other**，关闭安装与构建命令，输出目录设为 `.`。工作流从包含 `public/` 的导出目录调用 Vercel，项目设置会应用这一层根目录。Team/账户 ID 和 Project ID 可从 Vercel 项目设置复制。
 
 ## 自定义域名
 
