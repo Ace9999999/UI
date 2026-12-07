@@ -369,6 +369,17 @@ def test_tradingview_free_chart_is_embedded_without_order_api(page: Page, trade_
     assert '"moving average.length":20' in config
     assert '"moving average exponential.length":50' in config
     assert '"relative strength index.length":14' in config
+    for color_override in (
+        '"bollinger bands.upper.color":"#42A5F5"',
+        '"bollinger bands.median.color":"#FFFFFF"',
+        '"bollinger bands.lower.color":"#FF9800"',
+        '"bollinger bands.plots background.color":"#42A5F5"',
+        '"bollinger bands.plots background.transparency":92',
+        '"volume.volume.color.0":"#26A69A"',
+        '"volume.volume.color.1":"#EF5350"',
+        '"volume.volume.transparency":25',
+    ):
+        assert color_override in config
     assert page.locator("#tv-free-chart").get_attribute("id") == "tv-free-chart"
 
 
