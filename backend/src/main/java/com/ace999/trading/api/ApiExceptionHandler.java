@@ -15,7 +15,8 @@ public class ApiExceptionHandler {
     }
     @ExceptionHandler(BusinessException.class)
     ResponseEntity<ApiResponse<Void>> business(BusinessException e) {
-        HttpStatus status = e.getCode() >= 40400 ? HttpStatus.NOT_FOUND : e.getCode() >= 40900 ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST;
+        HttpStatus status = e.getCode() >= 40900 ? HttpStatus.CONFLICT
+                : e.getCode() >= 40400 ? HttpStatus.NOT_FOUND : HttpStatus.BAD_REQUEST;
         return ResponseEntity.status(status).body(ApiResponse.error(e.getCode(), e.getMessage()));
     }
     @ExceptionHandler(MethodArgumentNotValidException.class)

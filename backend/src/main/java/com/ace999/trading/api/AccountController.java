@@ -23,6 +23,14 @@ public class AccountController {
         this.repo = repo;
     }
 
+    @GetMapping("/me")
+    public ApiResponse<List<AccountView>> myAccounts(HttpServletRequest request) {
+        AuthPrincipal principal = AuthContext.require(request, PermissionCode.ACCOUNT_READ.name());
+        List<AccountView> result = repo.findByUserIdOrderByAccountKindAscCurrencyAsc(principal.userId())
+                .stream().map(AccountView::from).toList();
+        return ApiResponse.success(result);
+    }
+
     @GetMapping("/{id}")
     public ApiResponse<AccountEntity> get(@PathVariable UUID id, HttpServletRequest request) {
         AuthPrincipal principal = AuthContext.require(request, PermissionCode.ACCOUNT_READ.name());

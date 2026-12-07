@@ -12,6 +12,7 @@ import com.ace999.trading.domain.TradeOrderEntity;
 import com.ace999.trading.repository.AccountRepository;
 import com.ace999.trading.repository.AccountTransferRepository;
 import com.ace999.trading.repository.LedgerRepository;
+import com.ace999.trading.repository.OrderAmendmentRepository;
 import com.ace999.trading.repository.OrderRepository;
 import com.ace999.trading.repository.PaymentCallbackEventRepository;
 import com.ace999.trading.repository.PaymentDepositRepository;
@@ -46,6 +47,7 @@ class PostgresConcurrencyIntegrationTest {
     @Autowired UserRepository users;
     @Autowired AccountRepository accounts;
     @Autowired OrderRepository orders;
+    @Autowired OrderAmendmentRepository amendments;
     @Autowired LedgerRepository ledger;
     @Autowired OrderService orderService;
     @Autowired PaymentService paymentService;
@@ -155,6 +157,36 @@ class PostgresConcurrencyIntegrationTest {
         assertMoney("236.20", account.getFrozen());
         assertEquals(1, orders.findByUserIdOrderByCreatedAtDesc(fixture.userId()).size());
         assertEquals(1, ledger.findByUserIdOrderByCreatedAtDesc(fixture.userId()).size());
+    }
+
+    @Test
+    void concurrentReplayOfOneLimitAmendmentAdjustsReserveAndLedgerExactlyOnce() throws Exception {
+        Fixture fixture = createFixture(new BigDecimal("1000.00"));
+        TradeOrderEntity order = orderService.create(request(fixture, "pg-amend-order-" + fixture.userId()));
+        String amendmentKey = "pg-amend-key-" + fixture.userId();
+        CountDownLatch ready = new CountDownLatch(WORKERS);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(WORKERS);
+        List<Future<String>> results = new ArrayList<>();
+        try {
+            for (int i = 0; i < WORKERS; i++) results.add(pool.submit(() -> {
+                ready.countDown();
+                if (!start.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("改单并发起跑闸门超时");
+                return orderService.modifyLimit(fixture.userId(), order.getId(), new BigDecimal("200"),
+                        UUID.randomUUID(), amendmentKey).getLimitPrice().stripTrailingZeros().toPlainString();
+            }));
+            assertTrue(ready.await(20, TimeUnit.SECONDS), "改单工作线程未全部就绪");
+            start.countDown();
+            for (Future<String> result : results) assertEquals("200", result.get(60, TimeUnit.SECONDS));
+        } finally {
+            start.countDown(); pool.shutdownNow();
+            assertTrue(pool.awaitTermination(20, TimeUnit.SECONDS), "改单并发线程未按时结束");
+        }
+        AccountEntity account = accounts.findById(fixture.accountId()).orElseThrow();
+        assertMoney("799.00", account.getAvailable());
+        assertMoney("201.00", account.getFrozen());
+        assertEquals(2, ledger.findByUserIdOrderByCreatedAtDesc(fixture.userId()).size());
+        assertTrue(amendments.findByUserIdAndIdempotencyKey(fixture.userId(), amendmentKey).isPresent());
     }
 
     @Test

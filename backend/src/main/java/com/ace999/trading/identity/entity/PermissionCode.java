@@ -12,6 +12,7 @@ public enum PermissionCode {
     ORDER_READ,
     ORDER_CREATE,
     ORDER_CANCEL,
+    ORDER_MODIFY,
     DEPOSIT_CREATE,
     ACCOUNT_TRANSFER,
     ORDER_SETTLE_ADMIN,

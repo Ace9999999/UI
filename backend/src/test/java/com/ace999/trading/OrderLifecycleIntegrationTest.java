@@ -20,7 +20,9 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
 class OrderLifecycleIntegrationTest {
@@ -184,6 +186,99 @@ class OrderLifecycleIntegrationTest {
         assertMoney("0.00", finalAccount.getFrozen());
         assertMoney("97.00", finalAccount.getTotal());
         assertMoney("2.00", positions.findByUserIdAndSymbol(fixture.userId(), "AAPL").orElseThrow().getQuantity());
+    }
+
+    @Test
+    void preflightReportsFundingWithoutCreatingOrdersOrLedgerEntries() {
+        Fixture funded = createFixture(new BigDecimal("1000.00"), Enums.UserStatus.ACTIVE, true);
+        OrderService.PreflightResult accepted = orderService.preflight(funded.userId(),
+                new OrderService.PreflightRequest(funded.accountId(), "AAPL", Enums.Side.BUY,
+                        Enums.OrderType.LIMIT, new BigDecimal("2"), new BigDecimal("100")));
+        assertTrue(accepted.canSubmit());
+        assertMoney("200", accepted.estimatedNotional());
+        assertMoney("1", accepted.estimatedFee());
+        assertMoney("201", accepted.requiredReserve());
+        assertMoney("1000", accepted.availableBalance());
+        assertEquals(0, orders.findByUserIdOrderByCreatedAtDesc(funded.userId()).size());
+        assertEquals(0, ledger.findByUserIdOrderByCreatedAtDesc(funded.userId()).size());
+
+        Fixture poor = createFixture(new BigDecimal("100.00"), Enums.UserStatus.ACTIVE, true);
+        OrderService.PreflightResult rejected = orderService.preflight(poor.userId(),
+                new OrderService.PreflightRequest(poor.accountId(), "AAPL", Enums.Side.BUY,
+                        Enums.OrderType.LIMIT, new BigDecimal("2"), new BigDecimal("100")));
+        assertFalse(rejected.canSubmit());
+        assertTrue(rejected.reasons().stream().anyMatch(reason -> reason.contains("可用余额不足")));
+        assertMoney("100", accounts.findById(poor.accountId()).orElseThrow().getAvailable());
+        assertEquals(0, ledger.findByUserIdOrderByCreatedAtDesc(poor.userId()).size());
+
+        OrderService.PreflightResult unsupported = orderService.preflight(funded.userId(),
+                new OrderService.PreflightRequest(funded.accountId(), "AAPL", Enums.Side.BUY,
+                        Enums.OrderType.BLOCK_TRADE, BigDecimal.ONE, new BigDecimal("100")));
+        assertFalse(unsupported.canSubmit());
+        assertThrows(BusinessException.class, () -> orderService.create(new OrderService.CreateOrder(
+                funded.userId(), funded.accountId(), "AAPL", Enums.Side.BUY, Enums.OrderType.BLOCK_TRADE,
+                BigDecimal.ONE, new BigDecimal("100"), "unsupported-" + funded.userId(), UUID.randomUUID())));
+        assertEquals(0, orders.findByUserIdOrderByCreatedAtDesc(funded.userId()).size());
+        assertEquals(0, ledger.findByUserIdOrderByCreatedAtDesc(funded.userId()).size());
+    }
+
+    @Test
+    void partialBuyLimitAmendmentRebalancesReserveAndFailureIsAtomic() {
+        Fixture fixture = createFixture(new BigDecimal("1000.00"), Enums.UserStatus.ACTIVE, true);
+        UUID operatorId = UUID.randomUUID();
+        TradeOrderEntity order = orderService.create(request(fixture, Enums.Side.BUY, new BigDecimal("2"),
+                new BigDecimal("100"), "amend-" + fixture.userId(), operatorId));
+        orderService.fill(order.getId(), new OrderService.FillOrder(BigDecimal.ONE, new BigDecimal("100"),
+                UUID.randomUUID(), operatorId));
+
+        TradeOrderEntity raised = orderService.modifyLimit(fixture.userId(), order.getId(),
+                new BigDecimal("200"), operatorId, "amend-up-" + fixture.userId());
+        assertMoney("200", raised.getReserved());
+        assertMoney("200", raised.getLimitPrice());
+        assertMoney("699", accounts.findById(fixture.accountId()).orElseThrow().getAvailable());
+        assertMoney("200", accounts.findById(fixture.accountId()).orElseThrow().getFrozen());
+        int afterRaiseLedgerCount = ledger.findByUserIdOrderByCreatedAtDesc(fixture.userId()).size();
+        orderService.modifyLimit(fixture.userId(), order.getId(), new BigDecimal("200"), operatorId,
+                "amend-up-" + fixture.userId());
+        assertEquals(afterRaiseLedgerCount, ledger.findByUserIdOrderByCreatedAtDesc(fixture.userId()).size());
+        assertThrows(BusinessException.class, () -> orderService.modifyLimit(fixture.userId(), order.getId(),
+                new BigDecimal("180"), operatorId, "amend-up-" + fixture.userId()));
+
+        TradeOrderEntity lowered = orderService.modifyLimit(fixture.userId(), order.getId(),
+                new BigDecimal("50"), operatorId, "amend-down-" + fixture.userId());
+        assertMoney("50", lowered.getReserved());
+        assertMoney("849", accounts.findById(fixture.accountId()).orElseThrow().getAvailable());
+        assertMoney("50", accounts.findById(fixture.accountId()).orElseThrow().getFrozen());
+        int ledgerCount = ledger.findByUserIdOrderByCreatedAtDesc(fixture.userId()).size();
+
+        assertThrows(BusinessException.class, () -> orderService.modifyLimit(fixture.userId(), order.getId(),
+                new BigDecimal("1000"), operatorId, "amend-insufficient-" + fixture.userId()));
+        TradeOrderEntity unchanged = orders.findById(order.getId()).orElseThrow();
+        assertMoney("50", unchanged.getLimitPrice());
+        assertMoney("50", unchanged.getReserved());
+        assertMoney("849", accounts.findById(fixture.accountId()).orElseThrow().getAvailable());
+        assertMoney("50", accounts.findById(fixture.accountId()).orElseThrow().getFrozen());
+        assertEquals(ledgerCount, ledger.findByUserIdOrderByCreatedAtDesc(fixture.userId()).size());
+    }
+
+    @Test
+    void sellLimitAmendmentKeepsExistingShareReserveUnchanged() {
+        Fixture fixture = createFixture(BigDecimal.ZERO, Enums.UserStatus.ACTIVE, true);
+        UUID operatorId = UUID.randomUUID();
+        PositionEntity position = new PositionEntity(UUID.randomUUID(), fixture.userId(), fixture.accountId(),
+                "AAPL", "US", Enums.Currency.USD);
+        position.buy(new BigDecimal("2"), new BigDecimal("100"), BigDecimal.ZERO);
+        positions.save(position);
+        TradeOrderEntity order = orderService.create(request(fixture, Enums.Side.SELL, BigDecimal.ONE,
+                new BigDecimal("100"), "sell-amend-" + fixture.userId(), operatorId));
+
+        TradeOrderEntity amended = orderService.modifyLimit(fixture.userId(), order.getId(),
+                new BigDecimal("150"), operatorId, "sell-amend-key-" + fixture.userId());
+        PositionEntity currentPosition = positions.findByUserIdAndSymbol(fixture.userId(), "AAPL").orElseThrow();
+        assertMoney("150", amended.getLimitPrice());
+        assertMoney("1", currentPosition.getAvailable());
+        assertMoney("1", currentPosition.getFrozen());
+        assertEquals(0, ledger.findByUserIdOrderByCreatedAtDesc(fixture.userId()).size());
     }
 
     private Fixture createFixture(BigDecimal available, Enums.UserStatus status, boolean tradePermission) {
