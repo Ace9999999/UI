@@ -1,8 +1,10 @@
 """Responsive and public login checks for the static Trading UI bundle."""
 
+import hashlib
 import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -10,6 +12,28 @@ from playwright.sync_api import Page, expect
 
 PUBLIC = Path(__file__).resolve().parents[1] / "public"
 BASE_URL = os.getenv("FRONT_BASE_URL", "http://127.0.0.1:8000")
+PUBLIC_PREVIEW = "https://trading-ui.test"
+VISUAL_VIEWPORTS = [(1440, 810), (1920, 1080), (390, 844)]
+
+
+def serve_static_preview(route):
+    path = urlsplit(route.request.url).path
+    # Serve the checked-in UI only. Protected pages keep their public lockout.
+    files = {
+        "/login/": "login/index.html",
+        "/admin/": "admin/index.html",
+        "/sub-account/": "sub-account/index.html",
+        "/trading-brand.png": "trading-brand.png",
+        "/pilot-preview.js": "pilot-preview.js",
+        "/login/auth-ui.js": "login/auth-ui.js",
+        "/workspace.css": "workspace.css",
+        "/workspace.js": "workspace.js",
+        "/client/pilot-ui.css": "client/pilot-ui.css",
+    }
+    if route.request.method == "GET" and path in files:
+        route.fulfill(path=PUBLIC / files[path])
+    else:
+        route.abort()
 
 
 def assert_no_horizontal_overflow(page: Page, width: int):
@@ -32,14 +56,8 @@ def test_public_pages_fit_viewport_and_login_cannot_send_credentials(browser, wi
         if route.request.method not in ("GET", "HEAD", "OPTIONS"):
             writes.append(url)
             route.abort()
-        elif url == "https://trading-ui.test/login/?mode=pilot&apiBase=http%3A%2F%2F127.0.0.1%3A47327":
-            route.fulfill(path=PUBLIC / "login/index.html", content_type="text/html")
-        elif url == "https://trading-ui.test/pilot-preview.js":
-            route.fulfill(path=PUBLIC / "pilot-preview.js", content_type="text/javascript")
-        elif url == "https://trading-ui.test/login/auth-ui.js":
-            route.fulfill(path=PUBLIC / "login/auth-ui.js", content_type="text/javascript")
         else:
-            route.abort()
+            serve_static_preview(route)
 
     with context:
         page = context.new_page()
@@ -63,6 +81,57 @@ def test_public_pages_fit_viewport_and_login_cannot_send_credentials(browser, wi
         expect(page.get_by_role("button", name="没有账户？立即注册")).to_be_hidden()
         assert_no_horizontal_overflow(page, width)
         assert not writes
+
+
+@pytest.mark.parametrize(("width", "height"), VISUAL_VIEWPORTS)
+def test_investment_login_visual_and_protected_workspaces(browser, width, height):
+    original_logo = "70f39057bca43923b0729705558948faa10a9a82a9efb4d3d29f91217201c52b"
+    assert hashlib.sha256((PUBLIC / "trading-brand.png").read_bytes()).hexdigest() == original_logo
+    with browser.new_context(viewport={"width": width, "height": height},
+                             is_mobile=width == 390, has_touch=width == 390,
+                             reduced_motion="no-preference") as context:
+        context.route(PUBLIC_PREVIEW + "/**", serve_static_preview)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+        page.goto(PUBLIC_PREVIEW + "/login/")
+        expect(page.locator(".panel")).to_have_css("animation-name", "rise")
+        expect(page.locator(".globe-wrap")).to_have_css("animation-name", "floaty")
+        expect(page.locator(".panel")).to_have_css("border-top-left-radius", "24px")
+        expect(page.locator(".panel h2")).to_have_css("font-size", "40px")
+        expect(page.locator(".panel h2")).to_have_css("color", "rgb(251, 251, 252)")
+        expect(page.locator("body")).to_have_css("background-color", "rgb(0, 0, 0)")
+        expect(page.locator("body")).to_have_css("transform", "none")
+        assert page.locator("body").evaluate("node => getComputedStyle(node).fontFamily").startswith('"Noto Sans CJK SC"')
+        expect(page.locator("#auth-password")).to_have_css("font-size", "16.5px")
+        focus = page.get_by_role("button", name="登录", exact=True)
+        expect(focus).to_be_disabled()
+        expect(focus).to_be_in_viewport(ratio=1)
+        expect(focus).to_have_css("background-image", "linear-gradient(rgb(247, 223, 166) 0%, rgb(232, 196, 119) 44%, rgb(205, 162, 83) 100%)")
+        assert page.locator("#stars").evaluate("node => [node.width, node.height]") == [width, height]
+        assert_no_horizontal_overflow(page, width)
+        page.emulate_media(reduced_motion="reduce")
+        expect(page.locator(".panel")).to_have_css("animation-name", "none")
+
+        artifacts = os.getenv("PILOT_TEST_ARTIFACTS")
+        for slug in ("login", "sub-account", "admin"):
+            if slug != "login":
+                page.goto(f"{PUBLIC_PREVIEW}/{slug}/")
+                expect(page.get_by_role("status")).to_contain_text("正式认证后端尚未接入")
+                expect(page.locator("#workspace-data")).to_be_hidden()
+                expect(page.locator("html")).to_have_css("background-color", "rgb(10, 14, 20)")
+                assert_no_horizontal_overflow(page, width)
+            logo = page.get_by_role("img", name="Actinver")
+            expect(logo).to_be_visible()
+            assert logo.evaluate("""image => {
+                const box = image.getBoundingClientRect();
+                return image.complete && image.naturalWidth > 0 && box.width === 150 &&
+                       Math.abs(box.height - 150 * image.naturalHeight / image.naturalWidth) < 1;
+            }""")
+            if artifacts:
+                page.screenshot(path=Path(artifacts) / f"investment-visual-{slug}-{width}x{height}.png")
+        assert errors == []
 
 
 def test_mobile_simulation_updates_orders_cash_and_holdings(browser):

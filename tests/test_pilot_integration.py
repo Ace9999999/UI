@@ -35,6 +35,24 @@ def record_screenshot(page, name):
         page.screenshot(path=str(Path(ARTIFACTS) / f'pilot-{name}.png'), full_page=True)
 
 
+def check_workspace_layouts(page, name):
+    original_viewport = page.viewport_size
+    for width, height in ((1440, 810), (1920, 1080), (390, 844)):
+        page.set_viewport_size({'width': width, 'height': height})
+        no_overflow(page, width)
+        header = page.locator('main > .pilot-header')
+        expect(header).to_be_in_viewport(ratio=1)
+        expect(header.get_by_role('img', name='Actinver')).to_have_css('width', '150px')
+        expect(page.locator('main')).to_have_css('width', f'{1328 if width > 390 else 366}px')
+        if name == 'client':
+            assert page.locator('#pilot-chart').evaluate('''canvas => {
+                const box = canvas.getBoundingClientRect();
+                return canvas.width > 0 && Math.abs(box.height - box.width * canvas.height / canvas.width) < 1;
+            }''')
+        record_screenshot(page, f'{name}-{width}x{height}')
+    page.set_viewport_size(original_viewport)
+
+
 def register_account(page, width):
     login = f'pilot-ui-{uuid4().hex[:12]}@example.test'
     password = f'Local-Pilot-{uuid4().hex}'
@@ -210,6 +228,8 @@ def test_pilot_register_trade_cancel_and_funding(browser, width, market, symbol,
         expect(page.locator('#pilot-chart')).to_be_visible()
         expect(page.locator('#pilot-chart-status')).to_contain_text(symbol)
         assert page.locator('#pilot-chart').evaluate('canvas => canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data.some(Boolean)')
+        if market == 'US':
+            check_workspace_layouts(page, 'client')
         record_screenshot(page, f'{market}-{width}-trade')
 
         trade_tab = page.get_by_role('button', name='行情与下单')
@@ -412,6 +432,8 @@ def test_unified_login_enters_real_local_operations_workspace(browser, width, ro
                              has_touch=width == 390, service_workers='block', reduced_motion='reduce') as context:
         context.route('**/*', allow_local)
         page = context.new_page()
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(FRONT + '/admin/', wait_until='commit')
         expect(page).to_have_url(FRONT + '/login/')
         page.get_by_label('邮箱或登录 ID').fill(login)
@@ -428,6 +450,8 @@ def test_unified_login_enters_real_local_operations_workspace(browser, width, ro
         expect(page.get_by_text('没有匹配的账户')).to_be_visible()
         no_overflow(page, width)
         page.get_by_role('button', name='总览', exact=True).click()
+        if role == 'admin':
+            check_workspace_layouts(page, 'admin')
         record_screenshot(page, f'investment-admin-{width}')
         page.goto(FRONT + '/sub-account/', wait_until='commit')
         expect(page).to_have_url(FRONT + '/admin/')
@@ -439,6 +463,7 @@ def test_unified_login_enters_real_local_operations_workspace(browser, width, ro
         assert logged_out.value.status == 200
         expect(page).to_have_url(FRONT + '/login/')
         assert page.evaluate('key => sessionStorage.getItem(key)', SESSION_KEY) is None
+        assert errors == []
 
 
 @pytest.mark.parametrize('width', [1440, 390])
