@@ -313,6 +313,18 @@ def demo_state(page: Page):
     return page.evaluate("() => JSON.parse(localStorage.getItem('ui.trade.demo.v2'))")
 
 
+def test_offline_navigation_keeps_destination_when_labels_are_translated(page: Page, trade_frame: FrameLocator):
+    rail = trade_frame.get_by_role("complementary")
+    page.get_by_role("button", name="Español · MX").click()
+    orders = rail.get_by_role("button", name="Órdenes", exact=True)
+    expect(orders).to_have_attribute("data-demo-route", "orders")
+    orders.click()
+    expect(trade_frame.locator("#demo-ledger-panel h2")).to_contain_text("委托")
+    page.get_by_role("button", name="中文", exact=True).click()
+    expect(rail.get_by_role("button", name="资金", exact=True)).to_have_attribute("data-demo-route", "funds")
+    go_to_tab(trade_frame, "资金")
+
+
 def test_order_persists_across_tab_switch_and_reload(page: Page, trade_frame: FrameLocator):
     """新订单离开交易页、刷新入口后仍应存在于本地演示委托。"""
     qty, price = trade_inputs(trade_frame)
