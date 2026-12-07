@@ -17,7 +17,7 @@
 import json
 import os
 import re
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlsplit
 
 import pytest
 from playwright.sync_api import Error as PlaywrightError
@@ -336,6 +336,44 @@ def test_lifecycle_fill_updates_position_and_order_status(
     assert state["cash"]["frozen"] == 0
 
 
+def test_partial_buy_and_sell_settle_cash_and_fees(page: Page, trade_frame: FrameLocator):
+    def submit(side):
+        button(trade_frame, side).click()
+        qty, price = trade_inputs(trade_frame)
+        qty.fill("2")
+        price.fill("$131.85")
+        button(trade_frame, "确认" + side).click()
+        expect(feedback_locator(trade_frame)).to_contain_text(side + "演示订单已创建")
+        return demo_state(page)["orders"][0]["id"]
+
+    def transition(order, status):
+        return page.evaluate("([id, status]) => window.__demoTransitionOrder(id, status)", [order, status])
+
+    buy = submit("买入")
+    assert demo_state(page)["cash"] == {"available": 99735.30, "frozen": 264.70}
+    assert transition(buy, "partially_filled")
+    assert demo_state(page)["cash"]["frozen"] == 131.85
+    assert transition(buy, "filled")
+    assert demo_state(page)["positions"]["NVDA"]["quantity"] == 102
+    assert demo_state(page)["cash"] == {"available": 99735.30, "frozen": 0}
+
+    sell = submit("卖出")
+    assert transition(sell, "partially_filled")
+    assert demo_state(page)["cash"]["available"] == 99866.15
+    assert transition(sell, "filled")
+    assert not transition(sell, "filled")
+    assert not transition(sell, "rejected")
+    assert demo_state(page)["cash"] == {"available": 99998.00, "frozen": 0}
+    position = demo_state(page)["positions"]["NVDA"]
+    assert (position["quantity"], position["available"], position["frozen"]) == (100, 100, 0)
+
+    go_to_tab(trade_frame, "委托")
+    for order in (buy, sell):
+        expect(trade_frame.locator(f'[data-demo-order="{order}"]')).to_contain_text("已成交")
+    go_to_tab(trade_frame, "资金")
+    expect(trade_frame.locator("#demo-ledger-panel")).to_contain_text("可用余额：99998.00 USD")
+
+
 def test_buying_power_validation_blocks_overlarge_order(
     page: Page, trade_frame: FrameLocator
 ):
@@ -352,9 +390,10 @@ def test_buying_power_validation_blocks_overlarge_order(
 def test_tradingview_free_chart_is_embedded_without_order_api(page: Page, trade_frame: FrameLocator):
     """行情图表使用免费 TradingView widget，且不等同于真实交易 API。"""
     expect(page.locator("#tv-free-chart")).to_have_count(1)
-    widget_script = page.locator('#tv-free-chart script[src*="tradingview.com"]')
-    expect(widget_script).to_have_count(1)
-    config = json.loads(widget_script.text_content() or "{}")
+    widget = page.locator('#tv-free-chart iframe[title*="TradingView widget"]')
+    expect(widget).to_be_visible(timeout=15000)
+    # TradingView replaces its loader script with the configured chart iframe.
+    config = json.loads(unquote(urlsplit(widget.get_attribute("src")).fragment))
     assert config["symbol"] == "NASDAQ:AAPL"
     for study in (
         "MASimple@tv-basicstudies",
