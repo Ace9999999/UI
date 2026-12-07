@@ -1,0 +1,240 @@
+"""Browser acceptance against the isolated Mercado Pilot API on 47327."""
+
+import os
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import UUID, uuid4
+
+import pytest
+from playwright.sync_api import expect
+
+
+API = 'http://127.0.0.1:47327/api/pilot'
+FRONT = 'http://127.0.0.1:8081'
+INVITE = os.getenv('PILOT_TEST_INVITE')
+ARTIFACTS = os.getenv('PILOT_TEST_ARTIFACTS')
+pytestmark = pytest.mark.skipif(not INVITE, reason='Requires the isolated Pilot fixture and its invite')
+
+
+def allow_local(route):
+    target = urlsplit(route.request.url)
+    if target.hostname == '127.0.0.1' and target.port in (8081, 47327):
+        route.continue_()
+    else:
+        route.abort()
+
+
+def no_overflow(page, width):
+    assert page.locator('html').evaluate('node => [node.clientWidth, node.scrollWidth]') == [width, width]
+
+
+def record_screenshot(page, name):
+    if ARTIFACTS:
+        page.screenshot(path=str(Path(ARTIFACTS) / f'pilot-{name}.png'), full_page=True)
+
+
+def register_and_login(page, width):
+    login = f'pilot-ui-{uuid4().hex[:12]}@example.test'
+    password = f'Local-Pilot-{uuid4().hex}'
+    assert page.goto(FRONT + '/').status == 200
+    page.get_by_role('link', name='本地 API 联调').click()
+    page.get_by_role('link', name='登录或注册').click()
+    page.get_by_role('button', name='没有账户？立即注册').click()
+    page.get_by_label('邮箱或登录 ID').fill(login)
+    page.get_by_label('密码', exact=True).fill(password)
+    page.get_by_label('确认密码').fill(password)
+    page.get_by_label('邀请码').fill(INVITE)
+    no_overflow(page, width)
+    with page.expect_response(lambda r: r.url == API + '/register') as result:
+        page.get_by_role('button', name='创建账户', exact=True).click()
+    assert result.value.status == 201
+    expect(page.locator('[data-profile]')).to_contain_text(login)
+
+    with page.expect_response(lambda r: r.url == API + '/logout') as result:
+        page.get_by_role('button', name='退出登录').click()
+    assert result.value.status == 200
+    expect(page.get_by_role('button', name='登录', exact=True)).to_be_enabled()
+    page.get_by_label('邮箱或登录 ID').fill(login)
+    page.get_by_label('密码', exact=True).fill(password)
+    with page.expect_response(lambda r: r.url == API + '/login') as result:
+        page.get_by_role('button', name='登录', exact=True).click()
+    assert result.value.status == 200
+    expect(page.locator('[data-profile]')).to_contain_text(login)
+    with page.expect_response(lambda r: r.url == API + '/markets') as result:
+        page.get_by_role('button', name='打开前台').click()
+    assert result.value.status == 200
+    assert result.value.request.all_headers()['authorization'].startswith('Bearer ')
+    assert result.value.json()['source'] == 'demo_replay'
+    no_overflow(page, width)
+    return result.value.json()['markets']
+
+
+def preview(page, side, quantity, limit=None):
+    page.get_by_label('方向').select_option(side)
+    page.get_by_label('类型').select_option('limit' if limit else 'market')
+    page.get_by_label('数量').fill(str(quantity))
+    if limit:
+        page.get_by_label('限价', exact=True).fill(limit)
+    if side == 'buy':
+        with page.expect_response(lambda r: r.url == API + '/orders/quote') as result:
+            page.get_by_role('button', name='预览委托').click()
+        assert result.value.status == 200
+        quoted = result.value.request.post_data_json
+        assert UUID(quoted['id']).version == 4
+        return quoted, result.value.json()
+    page.get_by_role('button', name='预览委托').click()
+    return None, None
+
+
+def submit(page):
+    with page.expect_response(lambda r: r.url == API + '/orders') as result:
+        page.get_by_role('button', name='提交委托').click()
+    assert result.value.status == 200
+    payload = result.value.request.post_data_json
+    assert UUID(payload['id']).version == 4 and payload['route'] == 'local'
+    return payload, result.value.json()
+
+
+@pytest.mark.parametrize(('width', 'market', 'symbol', 'currency'), [
+    (1440, 'US', 'AAPL', 'USD'), (390, 'MX', 'AMXB', 'MXN'), (390, 'RO', 'TLV', 'RON'),
+])
+def test_pilot_register_trade_cancel_and_funding(browser, width, market, symbol, currency):
+    with browser.new_context(viewport={'width': width, 'height': 900}, is_mobile=width == 390,
+                             has_touch=width == 390, service_workers='block') as context:
+        context.route('**/*', allow_local)
+        page = context.new_page()
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        groups = register_and_login(page, width)
+        assert {group['code'] for group in groups} == {'US', 'MX', 'RO'}
+        quote = next(asset for group in groups if group['code'] == market
+                     for asset in group['assets'] if asset['symbol'] == symbol)
+        page.get_by_label('市场').select_option(market)
+        page.get_by_label('标的').select_option(symbol)
+        with page.expect_response(lambda r: r.url == API + f'/chart/{market}/{symbol}?interval=1D') as chart_result:
+            page.get_by_label('周期').select_option('1D')
+        candles = chart_result.value.json()
+        assert candles['source'] == 'demo_replay' and candles['candles']
+        expect(page.locator('#pilot-chart')).to_be_visible()
+        expect(page.locator('#pilot-chart-status')).to_contain_text(symbol)
+        assert page.locator('#pilot-chart').evaluate('canvas => canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data.some(Boolean)')
+        record_screenshot(page, f'{market}-{width}-trade')
+
+        trade_tab = page.get_by_role('button', name='行情与下单')
+        order_tab = page.get_by_role('button', name='订单', exact=True)
+        account_tab = page.get_by_role('button', name='持仓与资金')
+        account_tab.click()
+        wallet = page.locator(f'#pilot-wallets [data-currency="{currency}"]')
+        position = page.locator(f'#pilot-positions [data-market="{market}"][data-symbol="{symbol}"]')
+        expect(wallet).to_be_visible()
+        starting_cash = int(wallet.get_attribute('data-cash'))
+        expect(position).to_have_count(0)
+        no_overflow(page, width)
+
+        trade_tab.click()
+        quoted, buy_quote = preview(page, 'buy', 3)
+        bought_body, bought = submit(page)
+        assert bought_body == quoted | {'funding_quote_id': buy_quote['quote_id']}
+        assert (bought['status'], bought['filled_qty'], bought['fill_price']) == ('filled', 3, quote['ask'])
+        account_tab.click()
+        cash_after_buy = starting_cash - 3 * quote['ask']
+        expect(wallet).to_have_attribute('data-cash', str(cash_after_buy))
+        expect(position).to_have_attribute('data-quantity', '3')
+
+        trade_tab.click()
+        preview(page, 'sell', 1)
+        sold_body, sold = submit(page)
+        assert sold_body['side'] == 'sell' and 'funding_quote_id' not in sold_body
+        assert (sold['status'], sold['filled_qty'], sold['fill_price']) == ('filled', 1, quote['bid'])
+        account_tab.click()
+        cash_after_sell = cash_after_buy + quote['bid']
+        expect(wallet).to_have_attribute('data-cash', str(cash_after_sell))
+        expect(position).to_have_attribute('data-quantity', '2')
+
+        trade_tab.click()
+        preview(page, 'buy', 2, '0.01')
+        pending_body, pending = submit(page)
+        assert pending_body['limit_price'] == 1 and pending['status'] == 'pending'
+        account_tab.click()
+        expect(wallet).to_have_attribute('data-available', str(cash_after_sell - 2))
+        order_tab.click()
+        row = page.locator(f'#pilot-order-list [data-order-id="{pending["id"]}"]')
+        with page.expect_response(lambda r: r.url == API + f'/orders/{pending["id"]}') as detail:
+            row.get_by_role('button', name='查看详情').click()
+        assert detail.value.status == 200 and detail.value.json()['status'] == 'pending'
+        with page.expect_response(lambda r: r.url == API + f'/orders/{pending["id"]}/cancel') as cancel:
+            page.get_by_role('button', name='撤销委托').click()
+        assert cancel.value.status == 200 and cancel.value.json()['status'] == 'cancelled'
+        expect(row).to_have_attribute('data-status', 'cancelled')
+        expect(page.locator('#pilot-order-detail')).to_contain_text('已撤单')
+        no_overflow(page, width)
+        record_screenshot(page, f'{market}-{width}-orders')
+
+        account_tab.click()
+        expect(wallet).to_have_attribute('data-available', str(cash_after_sell))
+        expect(position).to_have_attribute('data-quantity', '2')
+        ledger = page.locator('#pilot-funding')
+        expect(ledger.locator(f'[data-reference="{bought["id"]}"][data-event="fill"]')).to_have_attribute('data-cash-delta', str(-3 * quote['ask']))
+        expect(ledger.locator(f'[data-reference="{sold["id"]}"][data-event="sell"]')).to_have_attribute('data-cash-delta', str(quote['bid']))
+        for event, hold in [('freeze', '2'), ('cancel', '-2')]:
+            expect(ledger.locator(f'[data-reference="{pending["id"]}"][data-event="{event}"]')).to_have_attribute('data-hold-delta', hold)
+        record_screenshot(page, f'{market}-{width}-account')
+        no_overflow(page, width)
+        assert not errors
+
+        trade_tab.click()
+        preview(page, 'sell', 10000)
+        with page.expect_response(lambda r: r.url == API + '/orders') as failure:
+            page.get_by_role('button', name='提交委托').click()
+        assert failure.value.status == 409
+        expect(page.locator('#pilot-order-status')).to_have_text(failure.value.json()['detail'])
+        expect(page.get_by_role('button', name='重试同一委托')).to_be_hidden()
+
+
+def test_pilot_retries_same_order_uuid_after_lost_response_and_keeps_offline_separate(browser):
+    with browser.new_context(viewport={'width': 1440, 'height': 900}, service_workers='block') as context:
+        context.route('**/*', allow_local)
+        page = context.new_page()
+        register_and_login(page, 1440)
+        requests = []
+        snapshots = []
+
+        def lose_first_response(route):
+            requests.append(route.request.post_data_json)
+            response = route.fetch()
+            snapshots.append(response.json())
+            if len(requests) == 1:
+                route.abort('failed')
+            else:
+                route.fulfill(response=response)
+
+        page.route(API + '/orders', lose_first_response)
+        page.get_by_label('市场').select_option('US')
+        page.get_by_label('标的').select_option('AAPL')
+        preview(page, 'buy', 2)
+        page.get_by_role('button', name='提交委托').click()
+        expect(page.locator('#pilot-order-status')).to_contain_text('委托结果未确认')
+        expect(page.locator('#pilot-order-status')).not_to_contain_text('已成交')
+        page.reload()
+        expect(page.get_by_role('button', name='重试同一委托')).to_be_enabled()
+        page.get_by_role('button', name='重试同一委托').click()
+        expect(page.locator('#pilot-order-status')).to_contain_text('已成交')
+        assert len(requests) == 2 and requests[0] == requests[1]
+        assert UUID(requests[0]['id']).version == 4 and snapshots[0] == snapshots[1]
+        page.unroute(API + '/orders', lose_first_response)
+        conflict = page.evaluate("""async body => {
+            try { await window.PilotPreview.request('/orders', {method: 'POST', body}); }
+            catch (error) { return {status: error.status, detail: error.message}; }
+        }""", requests[0] | {'quantity': 3})
+        assert conflict == {'status': 409, 'detail': 'order_conflict'}
+        page.get_by_role('button', name='持仓与资金').click()
+        expect(page.locator('#pilot-positions [data-symbol="AAPL"]')).to_have_attribute('data-quantity', '2')
+        expect(page.locator(f'#pilot-funding [data-reference="{requests[0]["id"]}"][data-event="fill"]')).to_have_count(1)
+
+        page.route(API + '/**', lambda route: route.abort('connectionrefused'))
+        page.reload()
+        expect(page.locator('#pilot-status')).to_contain_text('本地模拟 API 无法连接')
+        expect(page.locator('#pilot-workspace')).to_be_hidden()
+        page.get_by_role('link', name='离线演示').click()
+        expect(page.locator('iframe#v')).to_be_visible()
+        assert page.evaluate("() => typeof window.__tradeApi") == 'undefined'
