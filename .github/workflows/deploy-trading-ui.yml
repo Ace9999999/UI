@@ -21,13 +21,15 @@ jobs:
   deploy:
     name: Deploy production UI
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment:
       name: production
       url: https://trade.sasakic.cc
     env:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
     steps:
       - name: Checkout repository
@@ -35,11 +37,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Check deployment secrets
+      - name: Check deployment IDs
         shell: bash
         run: |
           missing=0
-          for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+          for name in VERCEL_ORG_ID VERCEL_PROJECT_ID; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Missing GitHub Actions secret ${name}"
               missing=1
@@ -60,8 +62,14 @@ jobs:
             test -s "public/$file"
           done
 
+      - name: Authenticate Vercel CLI with GitHub OIDC
+        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
+        with:
+          team: ${{ secrets.VERCEL_ORG_ID }}
+          audience: https://github.com/Ace9999999
+
       - name: Deploy to Vercel production
         run: |
           release=$(mktemp -d)
           git archive HEAD public | tar -xf - -C "$release"
-          npx --yes vercel@68.6.0 deploy --cwd "$release" --prod --yes --token="$VERCEL_TOKEN"
+          npx --yes vercel@68.6.0 deploy --cwd "$release" --prod --yes

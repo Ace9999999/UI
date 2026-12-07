@@ -2,15 +2,16 @@
 
 本仓库的 `main` 分支在 `public/` 下保存可直接发布的 Trading UI。`.github/workflows/deploy-trading-ui.yml` 会在部署相关文件变更后检查配置，将提交中的 `public/` 导出到独立目录，再通过 Vercel CLI 发布。
 
-## GitHub Secrets
+## GitHub Actions 认证
 
-在 `Ace9999999/UI` 的 **Settings → Secrets and variables → Actions** 中添加以下三个 Repository secrets：
+工作流使用 GitHub OIDC 获取短期 Vercel 凭据。Vercel 的 `trading-ui-main-production` 策略只允许 `Ace9999999/UI` 的 `main` 分支上此工作流的 `production` 环境部署指定项目。
 
-- `VERCEL_TOKEN`：Vercel 账户创建的个人访问令牌。
+在 `Ace9999999/UI` 的 `production` Environment Secrets 中配置两个 ID：
+
 - `VERCEL_ORG_ID`：Vercel Team/账户 ID。
 - `VERCEL_PROJECT_ID`：承载 Trading UI 的 Vercel 项目 ID。
 
-这些值只作为 GitHub Actions Secrets 使用，不要提交到仓库，也不要发送到聊天中。
+工作流无需配置长期 `VERCEL_TOKEN`。
 
 ## Vercel 项目
 
@@ -34,7 +35,7 @@ trade.sasakic.cc CNAME cname.manus.space
 
 ## 触发部署
 
-添加三个 Secrets 后，可在 Actions 页面手动运行 `Deploy Trading UI to Vercel`，或向 `main` 推送涉及 `public/` 的提交。成功后访问：
+配置 OIDC 策略和两个项目 ID 后，可在 Actions 页面手动运行 `Deploy Trading UI to Vercel`，或向 `main` 推送涉及 `public/` 的提交。成功后访问：
 
 - `https://trade.sasakic.cc/`
 - `https://trade.sasakic.cc/client/`
