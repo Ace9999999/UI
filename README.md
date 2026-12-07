@@ -27,7 +27,7 @@ Java 后端位于 `backend/`。当前登录与权限 API 说明见 [`backend/doc
 
 ## Mercado Pilot 本地联调
 
-使用带有后端依赖的 Python 环境，启动隔离测试服务。`--backend-git` 指向含后端提交 `51aedf27edca478ac30567a1f2cfc97513438746` 的 Git 仓库。
+使用带有后端依赖的 Python 环境，启动隔离测试服务。`--backend-git` 指向含后端提交 `728ff302007d4fa3ee3bee5cd6f1e0d95ba85301` 的 Git 仓库。
 
 ```powershell
 python tests/serve_pilot_integration.py --backend-git <本地后端仓库路径>
@@ -38,12 +38,12 @@ python tests/serve_pilot_integration.py --backend-git <本地后端仓库路径>
 | 路由 | 本地角色与内容 |
 | --- | --- |
 | `/login/` | 动态登录与客户注册 |
-| `/client/` | `tester`，行情、委托、持仓和资金 |
-| `/sub-account/` | `sub_account`，仅展示专用接口授权的账户和订单 |
-| `/admin/` | `admin` 或 `operator`，客户与订单总览 |
+| `/client/` | `customer`，自己的行情工作台、委托、持仓和资金 |
+| `/sub-account/` | `sub_account`，自己的账户和订单 |
+| `/admin/` | `master_account` 查看直属子账户。 `operator` 和 `operator_admin` 查看运营范围 |
 | `/client/demo.html` | 离线模拟交易 |
 
-统一登录沿用独立的客户和运营 API 会话。运营浏览器测试需要启动前设置 `PILOT_TEST_ADMIN_LOGIN`、`PILOT_TEST_ADMIN_PASSWORD`、`PILOT_TEST_OPERATOR_LOGIN`、`PILOT_TEST_OPERATOR_PASSWORD`，并在同一环境运行测试。使用专为隔离测试生成的账号。当前后端未提供子账户身份和数据接口，子账户页面通过 `/api/ops/sub-account/me` 和 `/api/ops/sub-account/dashboard` 的浏览器测试契约验证。
+前端同时核对 API 返回的 `account_role` 和 `workspace_path`，后端逐次校验数据权限。子账户身份和数据分别来自 `/api/ops/sub-account/me` 和 `/api/ops/sub-account/dashboard`。浏览器联调需要在启动服务和运行测试的环境中设置 `PILOT_TEST_ADMIN_LOGIN`、`PILOT_TEST_ADMIN_PASSWORD`、`PILOT_TEST_OPERATOR_LOGIN`、`PILOT_TEST_OPERATOR_PASSWORD` 和 `PILOT_TEST_GROUP_PASSWORD`。使用专为隔离测试生成的账号和密码。
 
 使用同一个服务运行浏览器联调测试。测试只允许向该本机前端和模拟后端发请求。
 

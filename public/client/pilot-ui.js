@@ -92,7 +92,7 @@
         get('profile').textContent = '本地 API 联调';
         message(get('status'), error.message, true);
         syncTicket();
-        if (expired) api.toLogin('expired');
+        if (expired) api.toLogin('expired', error.message);
       }
       throw error;
     }
@@ -311,9 +311,15 @@
     if (get('order-detail').dataset.orderId !== id) get('order-detail').hidden = true;
     try {
       const order = await request(`/orders/${encodeURIComponent(id)}`);
-      if (version === detailVersion) renderOrderDetail(order);
+      if (version === detailVersion) {
+        renderOrderDetail(order);
+        message(get('history-status'), '');
+      }
     } catch (error) {
-      if (version === detailVersion) message(get('history-status'), error.message, true);
+      if (version === detailVersion) {
+        get('order-detail').hidden = true;
+        message(get('history-status'), error.message, true);
+      }
     }
   }
 

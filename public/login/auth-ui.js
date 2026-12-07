@@ -228,8 +228,7 @@
     const data = profile || pilotProfile || session.user || {};
     const profileNode = sessionPanel.querySelector('[data-profile]');
     const name = data.loginId || data.login;
-    profileNode.textContent = name ? `${name} · ${data.status || '已认证'}` :
-      ({ admin: '总账户', operator: '运营账号', sub_account: '子账户' })[data.role] || `用户 ${data.id || '(资料加载中)'}`;
+    profileNode.textContent = name ? `${name} · ${data.status || '已认证'}` : `用户 ${data.id || '(资料加载中)'}`;
     const expiryNode = sessionPanel.querySelector('[data-expiry]');
     expiryNode.textContent = pilot ? '当前标签页已连接本地模拟账户。' :
       `Access Token 有效期：${session.expiresInSeconds || '未知'} 秒；刷新 Token 不会在页面显示。`;
@@ -276,15 +275,15 @@
       const result = pilot && !registering ? await pilot.signIn(body) :
         await send(pilot ? action : `/auth${action}`, { method: 'POST', auth: false, body });
       if (pilot && (typeof result.token !== 'string' || !result.token)) throw new Error('本地 API 未返回登录 Token。');
-      if (pilot && !pilot.destination(result.role)) throw new Error('后端返回了未配置的账户角色。');
-      saveSession(pilot ? { accessToken: result.token, role: result.role } : result);
+      if (pilot) pilot.validateIdentity(result);
+      saveSession(pilot ? { accessToken: result.token, role: result.account_role } : result);
       passwordInput.value = '';
       confirmInput.value = '';
       inviteInput.value = '';
       setMessage('正在核对会话……');
       try {
         const profile = await loadProfile();
-        if (pilot && !registering) window.location.assign(pilot.destination(profile.role));
+        if (pilot && !registering) window.location.assign(profile.workspace_path);
         else setMessage(pilot ? '认证成功，已连接本地模拟 API。' : '认证成功，已连接真实后端。');
       } catch (error) { setMessage(`会话未确认：${error.message}`, true); }
     } catch (error) {
@@ -299,14 +298,14 @@
     finally { button.disabled = false; }
   });
   sessionPanel.querySelector('[data-client]').addEventListener('click', () => {
-    window.location.href = pilot ? pilot.destination(pilotProfile.role) : '/client/demo.html';
+    window.location.href = pilot ? pilotProfile.workspace_path : '/client/demo.html';
   });
   sessionPanel.querySelector('[data-logout]').addEventListener('click', async event => {
     const button = event.currentTarget; button.disabled = true;
     let failure;
     try {
       if (pilot && session?.accessToken) {
-        await pilot.request('/logout', { method: 'POST', operations: pilot.role() !== 'tester' });
+        await pilot.request('/logout', { method: 'POST', operations: pilot.isOperations(pilot.role()) });
       } else if (session?.accessToken) await send('/auth/logout', { method: 'POST' });
     }
     catch (error) { failure = error; }
@@ -326,7 +325,10 @@
     modeToggle.hidden = true;
     setMessage('当前为页面预览，登录和注册暂不可用。');
   }
-  if (pilot && params.get('reason') === 'expired') setMessage(expired, true);
+  if (pilot && params.get('reason') === 'expired') {
+    const detail = pilot.takeLoginError();
+    setMessage(detail ? `${expired} ${detail}` : expired, true);
+  }
   if (session?.accessToken && (pilot || session?.refreshToken)) {
     renderSession();
     setMessage('正在恢复当前标签页的登录状态……');

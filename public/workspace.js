@@ -83,11 +83,13 @@
   }
 
   function render(snapshot) {
+    const master = profile.account_role === 'master_account';
+    const accountLabel = subAccount ? '本账户' : (master ? '直属子账户' : '客户');
     const accounts = subAccount ? snapshot.accounts : snapshot.customers;
     const orders = snapshot.orders;
     if (!Array.isArray(accounts) || !Array.isArray(orders?.recent)) throw new Error('后端未返回完整的工作台数据。');
     const metrics = node('dl', null, 'workspace-metrics');
-    for (const [title, amount] of [[subAccount ? '已分配账户' : '客户', accounts.length],
+    for (const [title, amount] of [[accountLabel, accounts.length],
       ['今日订单', orders.today], ['挂单中', orders.pending], ['总订单', orders.total]]) {
       const metric = node('div', null, 'card');
       metric.append(node('dt', title), node('dd', amount ?? '—'));
@@ -95,18 +97,18 @@
     }
     const overview = node('div', null, 'workspace-overview');
     const flow = card('最近订单');
-    const people = card(subAccount ? '已分配账户' : '最近客户');
+    const people = card(subAccount || master ? accountLabel : '最近客户');
     makeList(flow, orders.recent.slice(0, 8), orderFields, '暂无订单');
     makeList(people, accounts.slice(0, 5), customerFields, '暂无账户');
     overview.append(flow, people);
 
-    const clientsTab = card(subAccount ? '已分配账户' : '客户');
+    const clientsTab = card(accountLabel);
     const ordersTab = card('订单');
     showLists(clientsTab, accounts, customerFields, '没有匹配的账户', '搜索账户');
     showLists(ordersTab, orders.recent, orderFields, '没有匹配的订单', '搜索最近订单');
     const summary = node('section');
     summary.append(metrics, overview);
-    const sections = [['总览', summary], [subAccount ? '账户' : '客户', clientsTab], ['订单', ordersTab]];
+    const sections = [['总览', summary], [accountLabel, clientsTab], ['订单', ordersTab]];
     const tabs = node('nav', null, 'tabs');
     tabs.setAttribute('aria-label', '工作台视图');
     function choose(index) {
@@ -128,19 +130,27 @@
       profile = await api.enter(route);
       if (!profile) return;
       logout.hidden = false;
-      const snapshot = subAccount ? await api.request('/sub-account/dashboard', { operations: true }) : profile.dashboard;
+      const since = Math.floor(Date.now() / 86_400_000) * 86_400;
+      const path = subAccount ? '/sub-account/dashboard' : `/dashboard?since=${since}`;
+      const snapshot = await api.request(path, { operations: true });
       render(snapshot);
-      message(subAccount ? '仅显示后端授权的子账户范围。' : `${profile.role === 'admin' ? '总账户' : '运营账号'} · 本地模拟环境`);
+      const scope = {
+        sub_account: '子账户本人',
+        master_account: '总账户 · 直属子账户',
+        operator: '运营账号',
+        operator_admin: '运营管理员',
+      }[profile.account_role];
+      message(`${scope} · 本地模拟环境`);
     } catch (error) {
-      if (error.status === 401) api.toLogin('expired');
-      else message(error.status === 404 && subAccount ? '当前后端尚未提供子账户数据接口。' : error.message, true);
+      if (error.status === 401) api.toLogin('expired', error.message);
+      else message(error.message, true);
     }
   }
 
   logout.addEventListener('click', async () => {
     logout.disabled = true;
     try {
-      await api.request('/logout', { method: 'POST', operations: true });
+      await api.request('/logout', { method: 'POST', operations: api.isOperations(profile.account_role) });
       api.setToken(null);
       api.toLogin();
     } catch (error) {

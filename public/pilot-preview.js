@@ -8,14 +8,17 @@
   const ops = 'http://127.0.0.1:47327/api/ops';
   const key = 'trading.pilot.session.v1';
   const roleKey = 'trading.pilot.role.v1';
+  const loginErrorKey = 'trading.pilot.login-error.v1';
   const destinations = new Map([
-    ['tester', '/client/'], ['sub_account', '/sub-account/'], ['admin', '/admin/'], ['operator', '/admin/'],
+    ['customer', '/client/'], ['sub_account', '/sub-account/'], ['master_account', '/admin/'],
+    ['operator', '/admin/'], ['operator_admin', '/admin/'],
   ]);
   const destination = role => destinations.get(role);
   const token = () => sessionStorage.getItem(key);
-  const role = () => sessionStorage.getItem(roleKey) || 'tester';
+  const role = () => sessionStorage.getItem(roleKey);
+  const isOperations = role => role === 'operator' || role === 'operator_admin';
 
-  function setToken(value, identityRole = 'tester') {
+  function setToken(value, identityRole) {
     if (value) {
       sessionStorage.setItem(key, value);
       sessionStorage.setItem(roleKey, identityRole);
@@ -23,6 +26,13 @@
       sessionStorage.removeItem(key);
       sessionStorage.removeItem(roleKey);
     }
+  }
+
+  function validateIdentity(profile) {
+    const route = destination(profile?.account_role);
+    if (!route) throw new Error('后端返回了未配置的账户角色。');
+    if (profile.workspace_path !== route) throw new Error('后端返回的工作台路径与账户角色不一致。');
+    return profile;
   }
 
   function detailMessage(detail) {
@@ -62,37 +72,42 @@
       return await request('/login', { method: 'POST', body, auth: false });
     } catch (error) {
       if (error.status !== 401 || error.message !== 'bad_login') throw error;
-      try {
-        return await request('/login', { method: 'POST', body, auth: false, operations: true });
-      } catch (opsError) {
-        if (opsError.status === 404) throw error;
-        throw opsError;
-      }
+      return request('/login', { method: 'POST', body, auth: false, operations: true });
     }
   }
 
   async function verifySession() {
     const expected = role();
-    let profile;
-    const options = { operations: true };
-    if (expected === 'tester') profile = await request('/me');
-    else if (expected === 'sub_account') profile = await request('/sub-account/me', options);
-    else if (destination(expected) === '/admin/') {
-      const midnight = new Date();
-      midnight.setHours(0, 0, 0, 0);
-      const dashboard = await request(`/dashboard?since=${Math.floor(midnight.getTime() / 1000)}`, options);
-      return { role: expected, dashboard };
-    }
-    if (!profile || profile.role !== expected || !destination(profile.role)) {
+    if (!destination(expected)) {
       setToken(null);
-      throw new Error('后端未确认此账户的工作台角色。');
+      throw new Error('当前会话的账户角色无法识别，请重新登录。');
+    }
+    const subAccount = expected === 'sub_account';
+    const profile = await request(subAccount ? '/sub-account/me' : '/me', {
+      operations: subAccount || isOperations(expected),
+    });
+    try {
+      validateIdentity(profile);
+      if (profile.account_role !== expected) throw new Error('账户角色已改变，请重新登录。');
+    } catch (error) {
+      setToken(null);
+      throw error;
     }
     return profile;
   }
 
-  function toLogin(reason) {
-    if (reason === 'expired') setToken(null);
+  function toLogin(reason, detail) {
+    if (reason === 'expired') {
+      setToken(null);
+      if (detail) sessionStorage.setItem(loginErrorKey, detail);
+    }
     window.location.replace(reason ? `/login/?reason=${reason}` : '/login/');
+  }
+
+  function takeLoginError() {
+    const message = sessionStorage.getItem(loginErrorKey);
+    sessionStorage.removeItem(loginErrorKey);
+    return message;
   }
 
   async function enter(route) {
@@ -102,16 +117,16 @@
       profile = await verifySession();
     } catch (error) {
       if (error.status !== 401) throw error;
-      toLogin('expired');
+      toLogin('expired', error.message);
       return null;
     }
-    if (destination(profile.role) === route) return profile;
-    window.location.replace(destination(profile.role));
+    if (profile.workspace_path === route) return profile;
+    window.location.replace(profile.workspace_path);
     return null;
   }
 
   window.PilotPreview = Object.freeze({
     base,
-    token, role, setToken, destination, request, signIn, verifySession, enter, toLogin,
+    token, role, setToken, isOperations, validateIdentity, request, signIn, verifySession, enter, toLogin, takeLoginError,
   });
 })();
