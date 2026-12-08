@@ -12,7 +12,8 @@ public final class FundingStateMachine {
 
     static {
         DEPOSIT.put(Enums.DepositStatus.CREATED, EnumSet.of(Enums.DepositStatus.WAITING_PAYMENT));
-        DEPOSIT.put(Enums.DepositStatus.WAITING_PAYMENT, EnumSet.of(Enums.DepositStatus.PAYMENT_RECEIVED));
+        DEPOSIT.put(Enums.DepositStatus.WAITING_PAYMENT, EnumSet.of(Enums.DepositStatus.PAYMENT_RECEIVED,
+                Enums.DepositStatus.REJECTED));
         DEPOSIT.put(Enums.DepositStatus.PAYMENT_RECEIVED, EnumSet.of(Enums.DepositStatus.PENDING_REVIEW, Enums.DepositStatus.APPROVED));
         DEPOSIT.put(Enums.DepositStatus.PENDING_REVIEW, EnumSet.of(Enums.DepositStatus.APPROVED, Enums.DepositStatus.REJECTED));
         DEPOSIT.put(Enums.DepositStatus.APPROVED, EnumSet.of(Enums.DepositStatus.COMPLETED, Enums.DepositStatus.REJECTED));

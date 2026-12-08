@@ -79,7 +79,7 @@
   sessionPanel.hidden = true;
   sessionPanel.setAttribute('aria-live', 'polite');
   sessionPanel.style.cssText = 'margin-top:22px;padding:18px;border:1px solid rgba(231,196,119,.25);border-radius:14px;background:rgba(255,255,255,.025);color:#ddd;font-size:14px;line-height:1.7';
-  sessionPanel.innerHTML = '<h3 style="margin:0 0 10px;color:#e7c477;font-size:18px">已登录</h3><p data-profile style="margin:0 0 12px;overflow-wrap:anywhere"></p><p data-expiry style="margin:0 0 14px;color:#999"></p><div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" data-refresh class="auth-action">立即刷新 Token</button><button type="button" data-client class="auth-action">打开前台</button><button type="button" data-logout class="auth-action">退出登录</button></div>';
+  sessionPanel.innerHTML = '<h3 style="margin:0 0 10px;color:#e7c477;font-size:18px">已登录</h3><p data-profile style="margin:0 0 12px;overflow-wrap:anywhere"></p><p data-expiry style="margin:0 0 14px;color:#999"></p><div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" data-refresh class="auth-action">立即刷新 Token</button><button type="button" data-client class="auth-action">打开前台</button><button type="button" data-funding class="auth-action">资金中心</button><button type="button" data-logout class="auth-action">退出登录</button></div>';
   panel.insertBefore(sessionPanel, note || null);
   const localStyle = document.createElement('style');
   localStyle.textContent = '.auth-action{border:1px solid rgba(231,196,119,.35);border-radius:9px;background:#171719;color:#e7c477;padding:9px 12px;cursor:pointer;font:inherit}.auth-action:hover{background:#222}#auth-submit{width:100%;border:0;cursor:pointer;font-family:inherit}#auth-submit:disabled,.auth-action:disabled{opacity:.6;cursor:wait}#auth-form .field[hidden],#auth-session[hidden]{display:none!important}';
@@ -250,6 +250,7 @@
     finally { button.disabled = false; }
   });
   sessionPanel.querySelector('[data-client]').addEventListener('click', () => { window.location.href = '../client/index.html'; });
+  sessionPanel.querySelector('[data-funding]').addEventListener('click', () => { window.location.href = `../funding/index.html?apiBase=${encodeURIComponent(API_BASE)}`; });
   sessionPanel.querySelector('[data-logout]').addEventListener('click', async event => {
     const button = event.currentTarget; button.disabled = true;
     try { if (session?.accessToken) await send('/auth/logout', { method: 'POST' }); }

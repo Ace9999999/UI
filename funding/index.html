@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>资金中心</title>
+  <link rel="stylesheet" href="funding.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../login/index.html">Macro Pierce <span>资金中心</span></a>
+  <a class="back" href="../login/index.html">返回登录页</a>
+</header>
+<main>
+  <div class="heading">
+    <div>
+      <p class="eyebrow">资金服务 · FUNDING</p>
+      <h1>资金中心</h1>
+      <p class="muted">申请与处理进度以服务端记录为准。请勿重复提交。</p>
+    </div>
+    <button id="reload" class="btn secondary" type="button">刷新数据</button>
+  </div>
+  <div id="notice" class="notice" role="status" aria-live="polite">正在读取账户与资金记录…</div>
+  <section class="card">
+    <div class="section-head">
+      <div><h2>账户概览</h2><p class="muted">账户和余额均来自当前登录用户的真实账户 API</p></div>
+    </div>
+    <div id="accounts" class="account-grid"><div class="empty">正在加载账户…</div></div>
+  </section>
+  <div class="columns">
+    <section class="card">
+      <div class="section-head">
+        <div><h2>充值申请</h2><p class="muted">管理员核实线下收款后人工审核入账；未接入第三方自动收款。</p></div>
+      </div>
+      <form id="depositForm">
+        <label>充值账户<select name="accountId" required></select></label>
+        <label>申请金额<input name="amount" inputmode="decimal" type="number" min="0.01" step="0.00000001" placeholder="输入金额" required></label>
+        <button class="btn" type="submit">提交充值申请</button>
+        <p class="form-msg" aria-live="polite"></p>
+      </form>
+      <div class="subhead">充值历史</div>
+      <div id="deposits" class="records"><div class="empty">加载中…</div></div>
+    </section>
+    <section class="card">
+      <div class="section-head">
+        <div><h2>提现申请</h2><p class="muted">提现是否开放由服务端配置控制；开放后仍由管理员人工审核并在线下处理出款。</p></div>
+      </div>
+      <form id="withdrawForm">
+        <label>提现账户<select name="accountId" required></select></label>
+        <label>已验证提现目的地<select name="destinationId" required><option value="">加载中…</option></select></label>
+        <div id="destinationHint" class="hint" role="status" aria-live="polite"></div>
+        <label>提现金额<input name="amount" inputmode="decimal" type="number" min="0.01" step="0.00000001" placeholder="输入金额" required></label>
+        <button class="btn" type="submit">提交提现申请</button>
+        <p class="form-msg" aria-live="polite"></p>
+      </form>
+      <div class="subhead">提现历史</div>
+      <div id="withdrawals" class="records"><div class="empty">加载中…</div></div>
+    </section>
+  </div>
+  <section id="admin" class="card" hidden>
+    <div class="section-head">
+      <div><h2>人工审核队列</h2><p class="muted">仅具备服务端审核权限的管理员可见；每次操作须记录原因，线下参考号不可重复认领。</p></div>
+    </div>
+    <div class="columns">
+      <div><h3>充值审核</h3><div id="adminDeposits" class="records">加载中…</div></div>
+      <div><h3>提现审核</h3><div id="adminWithdrawals" class="records">加载中…</div></div>
+    </div>
+  </section>
+</main>
+<script src="funding.js"></script>
+</body>
+</html>

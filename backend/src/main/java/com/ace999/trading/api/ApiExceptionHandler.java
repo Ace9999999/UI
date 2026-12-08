@@ -3,6 +3,7 @@ package com.ace999.trading.api;
 import com.ace999.trading.identity.service.IdentityException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -23,6 +24,11 @@ public class ApiExceptionHandler {
     ResponseEntity<ApiResponse<Void>> validation(MethodArgumentNotValidException e) {
         String message = e.getBindingResult().getFieldErrors().stream().findFirst().map(x -> x.getField()+" "+x.getDefaultMessage()).orElse("参数校验失败");
         return ResponseEntity.badRequest().body(ApiResponse.error(40000, message));
+    }
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ResponseEntity<ApiResponse<Void>> integrityConflict(DataIntegrityViolationException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiResponse.error(40901, "请求与现有记录冲突，未执行变更"));
     }
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiResponse<Void>> unexpected(Exception e) {

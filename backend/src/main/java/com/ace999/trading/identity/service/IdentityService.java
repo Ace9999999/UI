@@ -4,7 +4,10 @@ import com.ace999.trading.identity.dto.AuthDtos;
 import com.ace999.trading.identity.entity.AuthSession;
 import com.ace999.trading.identity.entity.PermissionCode;
 import com.ace999.trading.domain.AppUserEntity;
+import com.ace999.trading.domain.AccountEntity;
+import com.ace999.trading.domain.AccountKind;
 import com.ace999.trading.domain.Enums;
+import com.ace999.trading.repository.AccountRepository;
 import com.ace999.trading.repository.UserRepository;
 import com.ace999.trading.identity.entity.UserPermission;
 import com.ace999.trading.identity.entity.UserStatus;
@@ -21,6 +24,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.math.BigDecimal;
 import java.util.Base64;
 import java.util.List;
 import java.util.Set;
@@ -34,9 +38,13 @@ public class IdentityService {
     private static final Set<String> DEFAULT_PERMISSIONS = Set.of(
             PermissionCode.USER_PROFILE_READ.name(), PermissionCode.ACCOUNT_READ.name(),
             PermissionCode.LEDGER_READ.name(), PermissionCode.MARKET_READ.name(),
-            PermissionCode.ORDER_READ.name(), PermissionCode.KYC_SUBMIT.name());
+            PermissionCode.ORDER_READ.name(), PermissionCode.KYC_SUBMIT.name(),
+            PermissionCode.DEPOSIT_CREATE.name(), PermissionCode.DEPOSIT_READ.name(),
+            PermissionCode.WITHDRAWAL_CREATE.name(), PermissionCode.WITHDRAWAL_READ.name(),
+            PermissionCode.WITHDRAWAL_CANCEL.name());
 
     private final UserRepository users;
+    private final AccountRepository accounts;
     private final AuthSessionRepository sessions;
     private final UserPermissionRepository permissions;
     private final PasswordEncoder passwordEncoder;
@@ -44,12 +52,13 @@ public class IdentityService {
     private final long accessMinutes;
     private final long refreshDays;
 
-    public IdentityService(UserRepository users, AuthSessionRepository sessions,
+    public IdentityService(UserRepository users, AccountRepository accounts, AuthSessionRepository sessions,
                            UserPermissionRepository permissions, PasswordEncoder passwordEncoder,
                            JdbcTemplate jdbc,
                            @Value("${app.auth.access-token-minutes:15}") long accessMinutes,
                            @Value("${app.auth.refresh-token-days:14}") long refreshDays) {
         this.users = users;
+        this.accounts = accounts;
         this.sessions = sessions;
         this.permissions = permissions;
         this.passwordEncoder = passwordEncoder;
@@ -70,6 +79,10 @@ public class IdentityService {
             users.saveAndFlush(user);
         } catch (DataIntegrityViolationException ex) {
             throw new IdentityException(40901, "LOGIN_ID_UNAVAILABLE", "login identifier is unavailable");
+        }
+        for (Enums.Currency currency : Enums.Currency.values()) {
+            accounts.save(new AccountEntity(UUID.randomUUID(), user.getId(), currency, AccountKind.MAIN, BigDecimal.ZERO));
+            accounts.save(new AccountEntity(UUID.randomUUID(), user.getId(), currency, AccountKind.TRADING, BigDecimal.ZERO));
         }
         for (String code : DEFAULT_PERMISSIONS) permissions.save(new UserPermission(UUID.randomUUID(), user.getId(), code, "SYSTEM:REGISTRATION"));
         return issueSession(user);

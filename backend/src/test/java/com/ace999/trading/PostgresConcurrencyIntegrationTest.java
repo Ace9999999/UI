@@ -24,6 +24,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -55,6 +57,16 @@ class PostgresConcurrencyIntegrationTest {
     @Autowired PaymentCallbackEventRepository callbackEvents;
     @Autowired AccountTransferService transferService;
     @Autowired AccountTransferRepository transfers;
+
+    @DynamicPropertySource
+    static void postgresDataSource(DynamicPropertyRegistry registry) {
+        if (!Boolean.getBoolean("app.postgres.it")) return;
+        registry.add("spring.datasource.url", () -> System.getenv().getOrDefault(
+                "DB_URL", "jdbc:postgresql://localhost:5432/trading"));
+        registry.add("spring.datasource.username", () -> System.getenv().getOrDefault("DB_USER", "trading"));
+        registry.add("spring.datasource.password", () -> System.getenv().getOrDefault("DB_PASSWORD", "trading"));
+        registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+    }
 
     @Test
     void concurrentOrdersCannotOverReserveTheSamePostgresAccount() throws Exception {

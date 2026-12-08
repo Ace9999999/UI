@@ -339,8 +339,12 @@ class ApiContractIntegrationTest {
 
     private FundingFixture createFundingFixture(BigDecimal mainBalance, BigDecimal tradingBalance) throws Exception {
         Fixture registered = createFixture(BigDecimal.ZERO);
-        permissions.saveAndFlush(new UserPermission(UUID.randomUUID(), registered.userId(), "DEPOSIT_CREATE", "TEST_BOOTSTRAP"));
+        if (!permissions.existsByUserIdAndPermissionCode(registered.userId(), "DEPOSIT_CREATE"))
+            permissions.saveAndFlush(new UserPermission(UUID.randomUUID(), registered.userId(), "DEPOSIT_CREATE", "TEST_BOOTSTRAP"));
         permissions.saveAndFlush(new UserPermission(UUID.randomUUID(), registered.userId(), "ACCOUNT_TRANSFER", "TEST_BOOTSTRAP"));
+        accounts.deleteAll(accounts.findByUserId(registered.userId()).stream()
+                .filter(a -> a.getAccountKind() == AccountKind.MAIN || a.getAccountKind() == AccountKind.TRADING).toList());
+        accounts.flush();
         UUID mainId = UUID.randomUUID();
         UUID tradingId = UUID.randomUUID();
         accounts.saveAndFlush(new AccountEntity(mainId, registered.userId(), Enums.Currency.USD, AccountKind.MAIN, mainBalance));

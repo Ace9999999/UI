@@ -46,7 +46,8 @@ class FundingStateMachineTest {
     private static Map<Enums.DepositStatus, Set<Enums.DepositStatus>> depositTransitions() {
         Map<Enums.DepositStatus, Set<Enums.DepositStatus>> transitions = new EnumMap<>(Enums.DepositStatus.class);
         transitions.put(Enums.DepositStatus.CREATED, EnumSet.of(Enums.DepositStatus.WAITING_PAYMENT));
-        transitions.put(Enums.DepositStatus.WAITING_PAYMENT, EnumSet.of(Enums.DepositStatus.PAYMENT_RECEIVED));
+        transitions.put(Enums.DepositStatus.WAITING_PAYMENT, EnumSet.of(Enums.DepositStatus.PAYMENT_RECEIVED,
+                Enums.DepositStatus.REJECTED));
         transitions.put(Enums.DepositStatus.PAYMENT_RECEIVED,
                 EnumSet.of(Enums.DepositStatus.PENDING_REVIEW, Enums.DepositStatus.APPROVED));
         transitions.put(Enums.DepositStatus.PENDING_REVIEW,
